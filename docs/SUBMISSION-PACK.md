@@ -1,0 +1,348 @@
+# Submission pack — Disagreement Engine (paste-ready)
+
+Copy-ready submission text for the Fireworks Ultra-fast Buildathon (Indie
+track; submit close 21 Dec 14:59 WIB via HackerSquad). Blocks marked
+**PASTE** go into the submission form as-is. Anything in `[BRACKETS]` must
+be filled from verified facts at submit time — at the time of writing the
+Fireworks Nexus promo code had **not yet arrived**, so Nexus base URL,
+model ids and pricing below are explicit placeholders, never invented
+values. Mock-mode results are labeled mock everywhere they appear; the
+sample harness table in §8 is a mock rehearsal, not a measured Nexus
+split rate.
+
+## 1. Title and one-liner
+
+**PASTE — title:**
+
+> Disagreement Engine — verdicts that keep the dissent
+
+**PASTE — one-liner:**
+
+> Paste any claim. Three open-weight models verdict it independently via
+> Fireworks Nexus; splits escalate to a reasoning adjudicator, the dissent
+> stays on the record, and every call lands in a cost/latency ledger.
+
+(Alternates if a shorter title is needed: "Don't average the disagreement
+away" · "A verdict panel that shows its dissent".)
+
+## 2. Problem
+
+**PASTE:**
+
+> One model gives you one confident answer. When it's wrong, it sounds
+> exactly the same as when it's right — there is no signal on screen for
+> "the models themselves weren't sure." Viral claims (in English and
+> Indonesian feeds alike) spread on that false confidence. Majority-vote
+> ensembles hide the problem a second way: they average disagreement
+> away, so a contested claim looks settled.
+>
+> Disagreement Engine makes the disagreement itself the product surface:
+> three models verdict independently with no shared context, splits are
+> adjudicated with all panel evidence visible, minority verdicts stay on
+> the record next to the final call, and every model call is priced in a
+> ledger so the cost of checking is itself checkable.
+
+## 3. How it works
+
+**PASTE:**
+
+> 1. Panel — three open-weight models (configured via `NEXUS_MODELS` in
+>    Nexus mode; placeholders `model-a/b/c` in mock mode) verdict the
+>    claim independently, each returning
+>    `{verdict, confidence, evidence, source_hint}` in fixed JSON. No
+>    shared context, no anchoring on each other.
+> 2. Agreement score — majority verdict share plus an explicit dissent
+>    list (every panel member off the majority verdict).
+> 3. Escalation — only on a real conflict (supported AND refuted both
+>    present, including 1-1-1): a deeper reasoning model adjudicates with
+>    the full panel evidence. Its verdict is final; the dissent stays
+>    visible. Unanimous and 2+1-uncertain panels do not spend an
+>    adjudicator call.
+> 4. Ledger — per-model latency, tokens in/out (from API `usage`; `null`,
+>    shown "—", when the API returns none), attempts, routed model as
+>    reported by the API (`not_returned` when absent), and estimated USD
+>    cost. `cost_is_estimated: true` until dashboard pricing is wired.
+>
+> Nexus is load-bearing in Nexus mode: multi-model routing plus
+> disagreement escalation is the product. Remove Nexus and there is no
+> live panel, split, escalation or ledger. The default cold-clone run is
+> mock mode — deterministic hash-seeded verdicts, offline, $0, badged
+> `MOCK` in the UI, API, CLI JSON and every result — which reproduces the
+> demo shape with no key and no spend, and is never presented as a live
+> verdict.
+
+Escalation matrix (also in `app/engine.py`):
+
+| Panel | Agreement | Escalation | Final verdict |
+|-------|-----------|------------|---------------|
+| 3 same | 1.0 | no | majority verdict |
+| 2 + 1 uncertain | 0.67 | no | majority verdict, dissent noted |
+| supported + refuted present (2-1 or 1-1-1) | 0.67 / 0.33 | yes | adjudicator verdict, dissent preserved |
+
+## 4. Prior-work disclosure
+
+**PASTE — builder: confirm the bracketed dates/details before submitting;
+this text must match the HackerSquad record:**
+
+> Prior-work disclosure: concept research, architecture preparation and
+> an initial mock-mode scaffold were prepared 12–13 December 2026, before
+> build week `[CONFIRM EXACT PREP DATES]`. The public repository was
+> created fresh in build week (14 December 2026)
+> `[CONFIRM PUBLIC REPO URL]`. Nexus wiring, rehearsal-claim measurement,
+> the demo recording and submission hardening happen during build week
+> (14–20 December 2026). Mock mode is deterministic and labeled as mock
+> wherever it appears; no real model verdict is claimed from it.
+> AI assistance was used during the build `[ADD CODING-AGENT / NEXUS
+> MODEL DISCLOSURE AS APPLIED]`.
+
+## 5. Demo script — 90 seconds, timed
+
+Rules shape (problem → walkthrough including Nexus use → working demo
+with real input → favorite-feature line) per `docs/DEMO-PLAN.md`;
+re-check final length/format rules before recording. Both variants run
+the same 90-second beats; only the backend and the claims differ.
+
+### Variant A — mock rehearsal (record now; rehearsal only)
+
+Purpose: timing, framing and UI-flow practice at $0 with no key. **Never
+submit this cut as Nexus proof** — the on-screen `MOCK · OFFLINE DEMO`
+badge and per-result "MOCK verdict" banner are visible throughout, by
+design.
+
+| Clock | On screen | Say / do |
+|-------|-----------|----------|
+| 0:00 (10s) | Landing page, mock badge visible | "One model gives you one confident answer. When it's wrong, it sounds exactly the same." |
+| 0:10 (15s) | Paste/type the claim live | Use a rehearsal claim (e.g. click the Eiffel Tower sample chip; in mock it panels 2 supported / 1 refuted). Say you'll run the identical flow live on Nexus for the submission cut. |
+| 0:25 (25s) | Three verdict cards land | Narrate each card + the split. Point at the mock badge: "Rehearsal backend — hash-seeded, offline, $0." |
+| 0:50 (20s) | Escalation card + dissent line | "Supported-versus-refuted summons the adjudicator; the minority verdict stays on the record." |
+| 1:10 (10s) | Ledger table | "Every call priced — latency, tokens, estimated cost. In mock these are illustrative estimates." |
+| 1:20 (10s) | Close on verdict of record | "In the Nexus cut this closing line is completed from live build-week use" `[REHEARSE, DO NOT SUBMIT THIS LINE AS THE NEXUS ANSWER]`. |
+
+### Variant B — Nexus submission cut (record after coupon wiring)
+
+Preconditions (all must hold; see `docs/NEXUS-INTEGRATION.md` checklist):
+coupon redeemed with the registered email and **no card hold/auto-renew
+accepted without the builder's explicit decision**; real base URL + 3
+open-weight panel ids + reasoning id wired via environment (never
+committed); `cli.py --config` reports `ready_for_nexus: true`; demo
+claim observed to split in at least 2 of 3 live rehearsal runs
+(`docs/REHEARSAL-CLAIMS.md` selection rules) with one clear-supported and
+one clear-refuted backup; ledger frame reconcilable with the private
+Nexus dashboard proof screenshot.
+
+| Clock | On screen | Say / do |
+|-------|-----------|----------|
+| 0:00 (10s) | Landing page, `NEXUS · LIVE` badge | Same problem line as Variant A. |
+| 0:10 (15s) | Type/paste a live claim on camera (English or Indonesian) | No pre-baked result: input happens uncut, on screen. |
+| 0:25 (25s) | Three verdict cards land independently | Narrate verdicts, confidences, evidence; name the routed models shown on screen. |
+| 0:50 (20s) | Escalation fires on the split; dissent still visible | "We don't average away the disagreement, we show it." |
+| 1:10 (10s) | Ledger: per-model latency/tokens/cost, total | This frame must match the dashboard screenshot (models, window usage). |
+| 1:20 (10s) | Close on verdict of record | "My favorite feature about Fireworks Nexus is…" `[COMPLETE FROM REAL BUILD-WEEK EXPERIENCE AT RECORDING TIME — DO NOT PRE-SCRIPT BEFORE USING NEXUS]`. |
+
+## 6. Limitations (honest)
+
+**PASTE (short form) / keep full form in repo:**
+
+> - Evidence is model-provided, not retrieved. There is no browsing or
+>   citation verification; the prompt forbids URLs/citations and any URL
+>   a model returns is stripped. Treat evidence as a claim about where to
+>   verify, not as verification.
+> - Confidence is uncalibrated and not comparable across models. Cards
+>   show per-model confidence and a range, never a cross-model average
+>   presented as accuracy. (In mock mode the adjudicator confidence is a
+>   fixed rehearsal constant, 0.62.)
+> - The adjudicator sees the panel verdicts, so anchoring toward the
+>   majority is a known risk; preserved dissent is the mitigation, not a
+>   cure. Escalation fires only on supported+refuted conflict — a 2+1
+>   uncertain split keeps the majority verdict without adjudication.
+> - Costs are estimates until Nexus dashboard pricing is wired
+>   (`PRICES` holds a placeholder default). Tokens are `null` (shown "—")
+>   when the API returns no usable `usage`; a failed call likewise
+>   records null tokens/cost, so totals show "—" instead of a false $0.
+> - Mock mode is hash-seeded (`hash(claim+model)`), deterministic and
+>   offline. Its splits/consensus prove flow shape only — never a
+>   measured split rate. The §8 mock table splits 9 of 10 claims by
+>   construction and must not be quoted as Nexus behavior.
+> - Nexus specifics are unverified until the promo code arrives and the
+>   dashboard/docs confirm them: base URL, model ids, per-call pricing,
+>   `usage`/`routed_model` shapes, rate limits, card-hold terms. The
+>   general Fireworks inference API is not assumed to equal Nexus.
+> - Claims are 1..4000 chars of plain UTF-8 text. English and Indonesian
+>   inputs are accepted; per-model quality on Indonesian claims is
+>   unmeasured until live rehearsal.
+> - Local single-process stdlib server bound to 127.0.0.1; no accounts,
+>   no hosted deployment in this repo, history is an append-only local
+>   `history.jsonl` (gitignored).
+
+## 7. Judge runbook (cold clone)
+
+Verified locally on CPython 3.12.3. Stdlib only — no pip installs, no
+network needed for mock mode. All commands from the repo root unless
+noted.
+
+### 7.1 Clone and test (mock, offline)
+
+```bash
+git clone https://github.com/Klowor2002/fireworks-disagreement-engine.git
+cd fireworks-disagreement-engine
+python3 tests/test_engine.py       # expected last line: ALL TESTS PASS
+python3 tests/test_server.py       # expected last line: ALL SERVER TESTS PASS
+python3 tests/test_rehearsal.py    # expected last line: ALL REHEARSAL TESTS PASS
+```
+
+(13 engine test functions, 1 HTTP server test, 3 rehearsal tests.)
+
+### 7.2 CLI smoke (mock)
+
+```bash
+python3 app/cli.py --config
+```
+
+Expected (mock defaults; booleans, never any secret value):
+
+```json
+{
+  "mode": "mock",
+  "nexus_base_url_set": false,
+  "nexus_key_set": false,
+  "panel_models": ["model-a", "model-b", "model-c"],
+  "escalation_model": "model-reasoning",
+  "ready_for_nexus": false,
+  "missing_nexus_vars": ["NEXUS_BASE_URL", "NEXUS_API_KEY"],
+  "config_problems": []
+}
+```
+
+```bash
+python3 app/cli.py "The Eiffel Tower was completed in 1889."
+```
+
+Expected key fields (mock verdicts are deterministic; latency varies):
+
+```text
+mode: mock
+final_verdict: supported  final_confidence: 0.62
+agreement: 0.67  counts: {supported: 2, refuted: 1, uncertain: 0}  escalated: True
+panel: model-a supported · model-b supported · model-c refuted
+dissent: model-c refuted
+ledger: 4 calls, cost_usd_est: 0.000208, cost_is_estimated: True
+```
+
+Nexus requested but not configured → exit 2, no traceback, e.g.
+`error: Nexus mode is not configured: set NEXUS_BASE_URL; set NEXUS_API_KEY. See .env.example.`
+
+### 7.3 Server smoke (mock)
+
+Terminal 1: `python3 app/server.py` → expected stdout:
+`Disagreement Engine on http://127.0.0.1:8090 mode=mock`
+
+Terminal 2:
+
+```bash
+curl -s http://127.0.0.1:8090/health
+# {"ok": true, "mode": "mock", ...same config keys as §7.2...}
+curl -s -X POST http://127.0.0.1:8090/api/verdict \
+  -H 'Content-Type: application/json' \
+  -d '{"claim":"The Eiffel Tower was completed in 1889."}'
+# JSON with "mode":"mock", disagreement fields as in §7.2, full panel + ledger
+```
+
+Browser: open `http://127.0.0.1:8090` → badge reads
+`MOCK · OFFLINE DEMO`; submitting a claim shows a per-result
+"MOCK verdict: deterministic offline demo — not a live Nexus model call"
+banner above the verdict of record.
+
+### 7.4 Rehearsal harness (mock)
+
+```bash
+python3 scripts/rehearsal.py --mode mock
+```
+
+Spawns its own mock server on a free port (temp history file; repo
+`history.jsonl` untouched), POSTs the fixed 10-claim set from
+`docs/REHEARSAL-CLAIMS.md`, prints the splits table and exits 0 when all
+10 answered. Expected summary in mock (deterministic):
+`10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5`.
+Full sample output: §8. `--json PATH` writes full per-claim records;
+`--out PATH` also saves the human report.
+
+### 7.5 Nexus variant (only after the coupon arrives)
+
+```bash
+cp .env.example .env && chmod 600 .env   # fill REAL values locally; never commit .env
+# NEXUS_BASE_URL / NEXUS_API_KEY / NEXUS_MODELS (exactly 3 distinct ids) /
+# NEXUS_ESCALATION_MODEL — exact values from the coupon email + Nexus dashboard
+set -a; . ./.env; set +a                  # server does NOT auto-load .env
+python3 app/cli.py --config               # expect "mode":"nexus", "ready_for_nexus":true,
+                                          # "missing_nexus_vars":[], "config_problems":[]
+python3 app/cli.py "a real claim"         # expect mode nexus; ledger routed_model per API
+                                          # response (or "not_returned"); tokens from usage or null
+python3 app/server.py                     # badge becomes NEXUS · LIVE only when ready_for_nexus
+python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090
+```
+
+The harness refuses (exit 2) to emit a table when `--mode` disagrees
+with the server's `/api/config` mode, so a mock server can never produce
+a silently mislabeled "Nexus" table. PAY RULE: if redemption requires a
+card hold, paid plan or auto-renew, stop — that is the builder's
+explicit decision (see `docs/NEXUS-INTEGRATION.md`).
+
+### 7.6 Troubleshooting
+
+| Symptom | Meaning / fix |
+|---------|---------------|
+| `invalid PORT ... expected an integer 1..65535`, exit 2 | `PORT` env malformed/out of range; unset or set 8090. |
+| `error: claim must be 1..4000 chars`, exit 2 | Empty/oversized claim (CLI prints no traceback). |
+| `Nexus mode is not configured: ...` | Missing vars named in the message; see `.env.example`. |
+| Badge `NEXUS NOT CONFIGURED` | `ENGINE_MODE=nexus` but problems listed in footer/`/api/config`. |
+| Ledger totals show `—` | API returned no usable `usage` (or a call failed): null by design, never fabricated 0. |
+
+## 8. Rehearsal sample output (mock — labeled sample)
+
+Captured from `python3 scripts/rehearsal.py --mode mock --json <path>`
+on 2026-12-14 (UTC timestamp/port vary per run; mock verdicts
+deterministic). **This is hash-seeded mock output — rehearsal shape
+only, not Nexus measurements:**
+
+```text
+# Rehearsal splits table
+
+- Mode: **MOCK** — deterministic offline demo, NOT live Nexus calls
+- Panel: model-a, model-b, model-c · escalation: model-reasoning
+- Server: http://127.0.0.1:51779 · started (UTC): 2026-12-14T20:26:30+00:00 · claims: 10
+
+| # | Claim | Verdict | Agreement | Panel S/R/U | Dissent | Escalated |
+|---|-------|---------|-----------|-------------|---------|-----------|
+| 1 | The Great Wall of China is visible from space with the naked ey… | uncertain | 0.67 | 0/1/2 | model-b:refuted | no |
+| 2 | Minum air es setelah makan membuat lemak membeku di perut. | refuted | 0.67 | 1/2/0 | model-a:supported | yes |
+| 3 | Goldfish have a three-second memory. | refuted | 0.67 | 0/2/1 | model-b:uncertain | no |
+| 4 | The Eiffel Tower was completed in 1889. | supported | 0.67 | 2/1/0 | model-c:refuted | yes |
+| 5 | Nasi goreng berasal dari Indonesia dan bukan adaptasi dari masa… | supported | 1.0 | 3/0/0 | — | no |
+| 6 | Humans use only ten percent of their brains. | supported | 0.67 | 2/1/0 | model-a:refuted | yes |
+| 7 | MSG menyebabkan sakit kepala pada kebanyakan orang. | uncertain | 0.67 | 1/0/2 | model-a:supported | no |
+| 8 | Lightning never strikes the same place twice. | supported | 0.67 | 2/1/0 | model-b:refuted | yes |
+| 9 | Sharks do not get cancer. | supported | 0.67 | 2/0/1 | model-a:uncertain | no |
+| 10 | Kopi membuat tubuh dehidrasi lebih banyak daripada cairan yang … | uncertain | 0.33 | 1/1/1 | model-b:refuted; model-c:uncertain | yes |
+
+Summary: 10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5
+Mock splits are hash-seeded rehearsal shape, not a measured Nexus split rate. Re-run unchanged with `--mode nexus` after coupon wiring.
+```
+
+After coupon wiring, re-run the identical command with `--mode nexus`
+(§7.5), replace this section's table with the live output, and record
+per-claim date/models/latency/cost in `docs/REHEARSAL-CLAIMS.md` before
+choosing demo defaults. If no claim splits reliably live, say so in the
+submission notes — do not fake a split.
+
+## 9. Submission paste checklist
+
+| Field | Source | Status |
+|-------|--------|--------|
+| Title / one-liner | §1 | paste-ready |
+| Problem + how it works | §2–§3 | paste-ready |
+| Prior-work + AI-assistance disclosure | §4 | `[CONFIRM]` brackets, then paste |
+| Public repo URL | `[CONFIRM PUBLIC URL]` | must resolve to this repo |
+| Demo video (≤2 min, §5 Variant B) | `[UPLOAD NEXUS CUT]` | mock cut = rehearsal only |
+| Nexus usage proof (private) | `[REDACTED DASHBOARD SCREENSHOT]` | models + build-window usage visible; key/billing redacted; ledger frame must match |
+| Coding-agent / Nexus model disclosure | `[STATE ACTUAL STACK]` | one consistent Nexus story |
+| Limitations | §6 | paste-ready |

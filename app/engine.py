@@ -247,11 +247,13 @@ def _call(model, claim, mode, extra=""):
     try:
         return _mock_call(model, claim) if mode == "mock" else _nexus_call(model, claim, extra)
     except Exception as e:  # one model dying must not kill the panel
+        # No usable usage returned: tokens/cost stay null (shown "-"), never a
+        # fabricated 0 that would silently total as free (see ledger contract).
         return {"model": model, "routed_model": "not_returned", "verdict": "uncertain", "confidence": 0.0,
                 "evidence": f"call failed: {type(e).__name__}", "source_hint": "",
                 "parse_ok": False, "attempts": getattr(e, "_attempts", 1),
-                "latency_ms": int((time.time() - t0) * 1000), "tokens_in": 0, "tokens_out": 0,
-                "cost_usd_est": 0.0, "mode": mode, "error": str(e)[:200]}
+                "latency_ms": int((time.time() - t0) * 1000), "tokens_in": None, "tokens_out": None,
+                "cost_usd_est": None, "mode": mode, "error": str(e)[:200]}
 
 def config_status():
     """Non-secret Nexus wiring status for UI/health. Never returns the key."""
