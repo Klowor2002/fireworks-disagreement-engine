@@ -1,12 +1,14 @@
 """Stdlib-only server: one page + POST /api/verdict. No deps, no accounts."""
-import json, os
+import json, os, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
 from engine import config_status, read_history, run_panel
 
 PAGE = """<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Disagreement Engine — verdicts that keep the dissent</title>
 <meta name=description content="One claim. Three open-weight models verdict it independently via Fireworks Nexus. Splits escalate; dissent stays on the record.">
+<link rel=icon href="data:,">
 <style>
 :root{
  --ink:#0a0b0e;--panel:#12141a;--panel2:#171a21;--line:#23262f;--line2:#2e323d;
@@ -159,7 +161,7 @@ footer .right{margin-left:auto;font-family:var(--mono);font-size:11px}
  <div class=wordmark>Disagreement Engine <span>/ verdict panel</span></div>
  <div class=head-right>
   <span class=track>Fireworks Buildathon · Indie</span>
-  <span class=badge id=mode-badge><i></i><span id=mode>checking mode…</span></span>
+  <span class=badge id=mode-badge><i></i><span id=mode>MOCK · OFFLINE DEMO</span></span>
  </div>
 </header>
 
@@ -173,7 +175,7 @@ footer .right{margin-left:auto;font-family:var(--mono);font-size:11px}
 
 <section class=composer aria-label="Submit a claim">
  <label for=claim>Claim under review <output id=count>0 chars</output></label>
- <textarea id=claim maxlength=2000 placeholder="Paste a claim — e.g. a viral post's assertion, in English or Indonesian…"></textarea>
+ <textarea id=claim maxlength=4000 placeholder="Paste a claim — e.g. a viral post's assertion, in English or Indonesian…"></textarea>
  <div class=chips id=chips aria-label="Sample claims"></div>
  <div class=actions>
   <button class="btn btn-primary" id=go>Convene the panel
@@ -194,14 +196,15 @@ footer .right{margin-left:auto;font-family:var(--mono);font-size:11px}
 </section>
 
 <main id=out aria-live=polite></main>
+<noscript><div class=error style="margin-top:20px">JavaScript is off, so the panel cannot run here. The server defaults to <b>mock mode</b> (offline, deterministic demo verdicts — not live Nexus calls); enable JavaScript or use the CLI (<span style="font-family:var(--mono)">python3 app/cli.py "a claim"</span>).</div></noscript>
 
 <footer>
- <span id=honesty>Evidence is model-provided, not retrieved. Costs are estimates until Nexus pricing is wired.</span>
+ <span id=honesty>Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates.</span>
  <span class=right>built for the Fireworks Ultra-fast Buildathon</span>
 </footer>
 </div>
 <script>
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"'`]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c]));
 const SAMPLES=[
  ["EN","The Great Wall of China is visible from space with the naked eye."],
  ["ID","Minum air es setelah makan membuat lemak membeku di perut."],
@@ -228,7 +231,7 @@ $('export').onclick=()=>{if(!lastResult)return;
  a.href=URL.createObjectURL(new Blob([JSON.stringify(lastResult,null,2)],{type:'application/json'}));
  a.download='disagreement-verdict.json';a.click();};
 const pct=x=>Math.round(x*100)+'%';
-const money=x=>'$'+Number(x).toFixed(6).replace(/0+$/,'').replace(/\\.$/,'.0');
+const money=x=>x==null?'—':'$'+Number(x).toFixed(6).replace(/0+$/,'').replace(/\\.$/,'.0');
 const AVA=['#ffa25e','#7dd3fc','#c4b5fd','#fda4af'];
 function emptyState(models){
  out.innerHTML=`<div class=empty><div class=seats>${models.map((m,i)=>
@@ -237,14 +240,17 @@ function emptyState(models){
   will verdict it without seeing each other's answers.</p></div>`;}
 async function loadConfig(){
  try{const c=await(await fetch('/api/config')).json();
-  const live=c.mode==='nexus';
+  const live=c.mode==='nexus'&&c.ready_for_nexus;
+  const problems=c.config_problems||[];
   $('mode-badge').classList.toggle('live',live);
-  $('mode').textContent=live?'NEXUS · LIVE':'MOCK · OFFLINE DEMO';
-  if(!live)$('honesty').textContent='Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates.';
+  $('mode').textContent=live?'NEXUS · LIVE':c.mode==='nexus'?'NEXUS NOT CONFIGURED':c.mode==='mock'?'MOCK · OFFLINE DEMO':'CONFIG ERROR';
+  if(problems.length)$('honesty').textContent='Configuration problem ('+c.mode+'): '+problems.join('; ')+'. See .env.example.';
+  else if(live)$('honesty').textContent='Live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates until Nexus pricing is wired.';
+  else $('honesty').textContent='Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates.';
   if(!lastResult)emptyState(c.panel_models||['model-a','model-b','model-c']);
- }catch(e){$('mode').textContent='MODE UNKNOWN';}}
-function panelCard(p,i,finalVerdict){
- const dissent=p.verdict!==finalVerdict;
+ }catch(e){$('mode').textContent='MODE UNKNOWN';$('honesty').textContent='Mode unknown (config fetch failed). Treat any verdict shown before this loads as unlabelled and re-check; the server defaults to mock mode.';}}
+function panelCard(p,i,dissentSet){
+ const dissent=dissentSet&&dissentSet.has(p.model+'|'+p.verdict);
  return `<article class="card${dissent?' is-dissent':''}">
   <div class=card-top>
    <div class=avatar style="background:${AVA[i%AVA.length]}">${esc(p.model.replace(/^model-/,'').slice(0,2).toUpperCase())}</div>
@@ -255,7 +261,8 @@ function panelCard(p,i,finalVerdict){
    <span>${pct(p.confidence)} conf.</span></div>
   <p class=evidence>${esc(p.evidence)}</p>
   <div class=card-meta><span><b>${p.latency_ms} ms</b></span>
-   <span>${p.tokens_in}→${p.tokens_out} tok</span><span>${money(p.cost_usd_est)} est.</span>
+   <span>${p.tokens_in??'—'}→${p.tokens_out??'—'} tok</span><span>${money(p.cost_usd_est)} est.</span>
+   ${p.attempts>1?`<span>${p.attempts} attempts</span>`:''}
    ${p.parse_ok===false?'<span class=uncertain>unparsed reply</span>':''}
    ${dissent?'<span class=uncertain>dissenting</span>':''}</div></article>`;}
 async function run(){
@@ -270,11 +277,16 @@ async function run(){
   const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
   lastResult=d;$('export').disabled=false;
   const dissent=d.dissent&&d.dissent.length
-   ?`<div class=dissent><b>Dissent preserved:</b> ${d.dissent.map(p=>esc(p.model)+' said '+esc(p.verdict)).join('; ')} — kept on the record, not averaged away.</div>`
+   ?`<div class=dissent><b>Panel minority preserved:</b> ${d.dissent.map(p=>esc(p.model)+' said '+esc(p.verdict)).join('; ')} — kept on the record, not averaged away.</div>`
    :`<div class=dissent>No dissent — the panel spoke with one voice.</div>`;
+  const dissentSet=new Set((d.dissent||[]).map(p=>p.model+'|'+p.verdict));
+  const modeBanner=d.mode==='mock'
+   ?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>MOCK verdict:</b> deterministic offline demo — not a live Nexus model call. Costs are estimates.</div>`
+   :d.mode==='nexus'?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>NEXUS verdict:</b> live call — evidence is model-provided, not retrieved.</div>`:'';
   out.innerHTML=`
    <p class=section-label>Verdict of record</p>
    <section class=final>
+    ${modeBanner}
     <div class=claim><q>${esc(d.claim)}</q>
      <p class=meta>Agreement <b>${pct(d.agreement)}</b> · ${esc(d.parsed||'')} ·
       confidence range <b>${pct(d.confidence_range[0])}–${pct(d.confidence_range[1])}</b> ·
@@ -285,18 +297,18 @@ async function run(){
       <span>${pct(d.final_confidence)}</span></div></div>
    </section>
    <p class=section-label>The panel · independent verdicts</p>
-   <div class=grid>${d.panel.map((p,i)=>panelCard(p,i,d.final_verdict)).join('')}</div>
+   <div class=grid>${d.panel.map((p,i)=>panelCard(p,i,dissentSet)).join('')}</div>
    ${d.escalated&&d.escalation?`<section class=escalation>
      <h3>⚖ Adjudication <span class="pill ${esc(d.escalation.verdict)}">${esc(d.escalation.verdict)}</span>
      <span class=routed>${esc(d.escalation.model)} · ${pct(d.escalation.confidence)} conf.</span></h3>
      <p>${esc(d.escalation.evidence)}</p></section>`:''}
    <section class=ledger>
     <div class=ledger-head><h3>Cost &amp; latency ledger</h3>
-     <span>${d.ledger.calls} calls · ${esc(d.evidence_label||'model-provided evidence')} · estimates until Nexus pricing is wired</span></div>
-    <table><tr><th>Model</th><th>Latency</th><th>Tokens in/out</th><th>Cost est.</th></tr>
-    ${d.ledger.per_model.map(p=>`<tr><td>${esc(p.model)}</td><td>${p.latency_ms} ms</td>
-      <td>${p.tokens_in} / ${p.tokens_out}</td><td>${money(p.cost_usd_est)}</td></tr>`).join('')}
-    <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td>
+     <span>${esc(d.mode||'')} · ${d.ledger.calls} calls · ${esc(d.evidence_label||'model-provided evidence')} · estimates until Nexus pricing is wired</span></div>
+    <table><tr><th>Model</th><th>Attempts</th><th>Latency</th><th>Tokens in/out</th><th>Cost est.</th></tr>
+    ${d.ledger.per_model.map(p=>`<tr><td>${esc(p.model)}</td><td>${p.attempts??1}</td><td>${p.latency_ms} ms</td>
+      <td>${p.tokens_in??'—'} / ${p.tokens_out??'—'}</td><td>${money(p.cost_usd_est)}</td></tr>`).join('')}
+    <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td><td></td>
       <td>${money(d.ledger.cost_usd_est)}</td></tr></table></section>`;
   out.scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){out.innerHTML=`<div class=error>Panel could not convene: ${esc(e.message)}</div>`;}
@@ -308,36 +320,81 @@ const deep=new URLSearchParams(location.search).get('claim');
 if(deep){claimEl.value=deep;syncCount();run();}
 </script></body></html>"""
 
+PANELS_IN_FLIGHT = threading.BoundedSemaphore(8)
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, body, ctype="application/json"):
         b = body if isinstance(body, bytes) else body.encode()
         self.send_response(code); self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(b))); self.end_headers()
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
         self.wfile.write(b)
+    def _route(self):
+        return urlparse(self.path).path
     def do_GET(self):
-        if self.path in ("/", "/index.html") or self.path.startswith("/?"):
+        route = self._route()
+        if route in ("/", "/index.html"):
             self._send(200, PAGE, "text/html; charset=utf-8")
-        elif self.path == "/health":
+        elif route == "/health":
             self._send(200, json.dumps({"ok": True, **config_status()}))
-        elif self.path == "/api/config":
+        elif route == "/api/config":
             self._send(200, json.dumps(config_status()))
-        elif self.path == "/api/history":
+        elif route == "/api/history":
             self._send(200, json.dumps({"runs": read_history()}))
         else:
             self._send(404, json.dumps({"error": "not found"}))
+    def _not_found(self):
+        self._send(404, json.dumps({"error": "not found"}))
+    do_PUT = _not_found
+    do_DELETE = _not_found
+    do_PATCH = _not_found
     def do_POST(self):
-        if self.path != "/api/verdict":
+        if self._route() != "/api/verdict":
             return self._send(404, json.dumps({"error": "not found"}))
+        ctype = (self.headers.get("Content-Type", "").split(";")[0].strip().lower())
+        if ctype != "application/json":
+            return self._send(415, json.dumps({"error": "Content-Type must be application/json"}))
+        raw_len = self.headers.get("Content-Length")
         try:
-            n = int(self.headers.get("Content-Length", 0))
-            if n > 65536: raise ValueError("body too large")
-            claim = json.loads(self.rfile.read(n) or b"{}").get("claim", "")
-            self._send(200, json.dumps(run_panel(claim)))
-        except Exception as e:
-            self._send(400, json.dumps({"error": str(e)[:200]}))
+            n = int(raw_len) if raw_len is not None else 0
+        except (TypeError, ValueError):
+            return self._send(400, json.dumps({"error": "invalid Content-Length header"}))
+        if n < 0:
+            return self._send(400, json.dumps({"error": "invalid Content-Length header"}))
+        if n > 65536:
+            return self._send(413, json.dumps({"error": "request body too large (max 65536 bytes)"}))
+        if not PANELS_IN_FLIGHT.acquire(blocking=False):
+            return self._send(503, json.dumps({"error": "panel busy; try again shortly"}))
+        try:
+            try:
+                payload = json.loads(self.rfile.read(n) or b"{}")
+            except Exception:
+                return self._send(400, json.dumps({"error": "malformed JSON body"}))
+            if not isinstance(payload, dict):
+                return self._send(400, json.dumps({"error": "JSON body must be an object with a claim field"}))
+            try:
+                result = run_panel(payload.get("claim", ""))
+            except ValueError as e:
+                return self._send(400, json.dumps({"error": str(e)[:200]}))
+            except Exception:
+                return self._send(500, json.dumps({"error": "internal error"}))
+            self._send(200, json.dumps(result))
+        finally:
+            PANELS_IN_FLIGHT.release()
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8090"))
-    print(f"Disagreement Engine on http://127.0.0.1:{port} mode={os.environ.get('ENGINE_MODE','mock')}")
+    raw_port = os.environ.get("PORT", "8090")
+    try:
+        port = int(raw_port)
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        print(f"invalid PORT {raw_port!r}: expected an integer 1..65535", file=sys.stderr)
+        raise SystemExit(2)
+    print(f"Disagreement Engine on http://127.0.0.1:{port} mode={os.environ.get('ENGINE_MODE','mock').strip().lower()}")
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

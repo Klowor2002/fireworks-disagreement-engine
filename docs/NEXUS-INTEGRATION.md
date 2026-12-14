@@ -6,7 +6,7 @@
   sent 2026-12-12 06:47 WIB. Build week Dec 14–20.
 - Dashboard: https://ultra-fast-buildathon.fireworks.ai/dashboard/invite-friends
   (invite link in approval email; sign-in route = GitHub kingklowor-zkv,
-  NEVER Google — see ../../STATE.md).
+  NEVER Google).
 - Next steps in email: Discord https://discord.gg/fireworks-ai,
   calendar https://ultra-fast-buildathon.fireworks.ai/#schedule,
   and WAIT: Mon Dec 14 an email arrives with coupon code + redemption
@@ -17,12 +17,19 @@
 
 ## Integration shape (built now, wired at coupon arrival)
 - Code is env-configured OpenAI-compatible: `ENGINE_MODE=nexus`,
-  `NEXUS_BASE_URL`, `NEXUS_API_KEY`, `NEXUS_MODELS` (3 open-weight panel),
-  `NEXUS_ESCALATION_MODEL`. See ../.env.example. Key never committed/logged;
-  `/api/config` + `cli.py --config` show wiring booleans only.
-- `_nexus_call` posts `{base}/chat/completions`, retries 429/503 with
-  backoff, records usage tokens + `routed_model` (model field returned by
-  the API) per call into the ledger — that ledger + history.jsonl is the
+  `NEXUS_BASE_URL`, `NEXUS_API_KEY`, `NEXUS_MODELS` (exactly 3 distinct
+  open-weight panel ids — enforced with a friendly error otherwise),
+  `NEXUS_ESCALATION_MODEL`, optional `NEXUS_TIMEOUT_S` (default 60, 1–120).
+  See ../.env.example. The server does NOT auto-load `.env`: source it
+  (`set -a; . ./.env; set +a`) or export the vars. Key never committed/logged;
+  `/api/config` + `cli.py --config` show wiring booleans, model names,
+  `missing_nexus_vars` and `config_problems` — never the key value.
+- `_nexus_call` posts `{base}/chat/completions` (fresh request per attempt,
+  `NEXUS_TIMEOUT_S` per attempt), retries 429/503 up to 3 attempts with
+  backoff (1.5s, 3s), records usage tokens + `routed_model` (model field returned by
+  the API; `not_returned` when absent) per call into the ledger, plus the
+  attempt count. Tokens/cost are `null` (shown "—") when the API returns no
+  usable `usage`, never a fabricated 0 — that ledger + history.jsonl is the
   demo-side evidence matching the private Nexus usage-proof screenshot.
 - ⚠️ UNVERIFIED until Dec 14 coupon/redemption docs: exact Nexus base URL,
   model ids available under Nexus Auto open-weights-only, per-call pricing
@@ -40,7 +47,9 @@
 1. Read coupon email (Gmail demboklowor17@gmail.com); redeem with same email.
 2. Card/auto-renew check → PAY RULE stop if present.
 3. From Nexus dashboard/docs: base URL, 3 open-weight model ids +
-   1 reasoning escalation id, pricing → fill .env (0600, uncommitted),
+   1 reasoning escalation id, pricing → fill .env from .env.example
+   (0600, uncommitted; placeholders only in the committed example), source
+   it into the shell environment (the server does not auto-load .env),
    update PRICES in app/engine.py.
 4. Smoke: `cli.py --config` ready_for_nexus=true → one real claim →
    panel + escalation + ledger with routed_model names; screenshot usage
