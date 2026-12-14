@@ -25,5 +25,5 @@ demo defaults. Never present a hypothesis as a measured split rate.
   fires per the escalation matrix) in at least 2 of 3 live rehearsal runs.
 - Keep one clear-supported and one clear-refuted backup claim.
 - Record per claim: date, models, verdicts, escalation fired?, wall
-  latency, ledger cost. If no claim splits reliably, say so in STATE.md
-  and rework prompts/models — do not fake a split.
+  latency, ledger cost. If no claim splits reliably, say so in the
+  submission notes and rework prompts/models — do not fake a split.
