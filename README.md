@@ -38,9 +38,10 @@ live panel, no split, no escalation, no ledger.
 python3 app/server.py              # terminal 1: http://127.0.0.1:8090, mock mode, $0
 python3 app/cli.py "a claim"       # terminal 2: CLI verdict; --config / --history too
 python3 scripts/rehearsal.py --mode mock   # fixed 10-claim splits table (mock-labeled)
-python3 scripts/nexus_smoke.py "a claim"   # one-command Nexus proof: exit 2 clean with no key (never prints the key)
+python3 scripts/calibration.py --mode mock # 16-claim calibration: expected-vs-observed classes + split/escalation rates (mock gate; docs/CALIBRATION-CLAIMS.md)
+python3 scripts/nexus_smoke.py "a claim"   # one-command Nexus proof: exit 2 clean with no key (never prints the key); stdout is one parseable JSON doc
 python3 app/cli.py --ledger      # per-call ledger export from local history (routed model, latency, tokens, est. cost)
-python3 tests/test_engine.py       # offline tests (also: tests/test_server.py, tests/test_rehearsal.py, tests/test_usage_proof.py)
+python3 tests/test_engine.py       # offline tests (also: tests/test_server.py, tests/test_rehearsal.py, tests/test_usage_proof.py, tests/test_calibration.py)
 ```
 
 Mock mode is deterministic and offline (hash-seeded verdicts) so the demo

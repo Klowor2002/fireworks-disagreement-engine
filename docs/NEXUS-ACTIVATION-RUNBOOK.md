@@ -16,6 +16,7 @@ Executable aids (all stdlib, key value never printed):
 | Smoke | `python3 scripts/nexus_smoke.py` | one live panel claim; exit 2 clean with no/invalid key wiring, exit 1 if panel calls fail, exit 0 only on a parsed nexus panel |
 | Ledger export | `python3 app/cli.py --ledger` | flat per-call rows from local history: `routed_model` (model id from the API response, `not_returned` when absent), latency, tokens, attempts, `cost_usd_est` with `cost_is_estimated: true` |
 | Rehearsal | `python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | live splits table + per-claim `ledger_rows`; exits 2 before any claim if the server is nexus-but-not-ready |
+| Calibration | `python3 scripts/calibration.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | 16-claim expected-vs-observed report: split/escalation/consensus rates vs mock baseline (expected split 0.50, escalation 0.25); live deviations are measurements unless `--strict`; mock run is a hard 16/16 gate (see `docs/CALIBRATION-CLAIMS.md`) |
 
 ## 0. Decision gate — STOP before any card step (owner only)
 
@@ -86,7 +87,10 @@ python3 scripts/nexus_smoke.py
 ```
 
 Capture stdout to a private evidence file outside git (e.g.
-`~/nexus-evidence/smoke-YYYYMMDD-HHMM.json`). Eyeball it once to confirm
+`~/nexus-evidence/smoke-YYYYMMDD-HHMM.json`). Stdout is exactly one
+parseable JSON document on every exit path (preflight fields merged into
+the payload on exit 0/1; human status lines go to stderr) — verify with
+`python3 -m json.tool <file> >/dev/null`. Eyeball it once to confirm
 no key material is present before filing it. Tokens may honestly be
 `null` if the API returns no usable `usage` — that is recorded as null,
 never fabricated as 0, and says so in the submission limitations.
@@ -112,6 +116,11 @@ python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090 \
     --json ~/nexus-evidence/rehearsal-live.json
 ```
 
+- Also run the calibration set live once (`scripts/calibration.py
+  --mode nexus --base-url ... --json ...`): file its observed-vs-expected
+  split/escalation rates next to the rehearsal table — deviations from the
+  mock baseline (split 0.50 / escalation 0.25) are the live measurement,
+  never edit expectations to force a pass.
 - Replace the mock sample in `docs/SUBMISSION-PACK.md` §8 only with this
   labeled live output (date, panel models, escalation model).
 - Demo claim = observed supported+refuted split (escalation fires) in

@@ -201,10 +201,11 @@ python3 tests/test_engine.py       # expected last line: ALL TESTS PASS
 python3 tests/test_server.py       # expected last line: ALL SERVER TESTS PASS
 python3 tests/test_rehearsal.py    # expected last line: ALL REHEARSAL TESTS PASS
 python3 tests/test_usage_proof.py  # expected last line: ALL USAGE-PROOF TESTS PASS
+python3 tests/test_calibration.py  # expected last line: ALL CALIBRATION TESTS PASS
 ```
 
 (13 engine test functions, 1 HTTP server test, 3 rehearsal tests,
-9 usage-proof tests in `tests/test_usage_proof.py` — run that file too.)
+11 usage-proof tests, 6 calibration tests — run every file above.)
 
 ### 7.2 CLI smoke (mock)
 
@@ -282,6 +283,28 @@ Full sample output: §8. `--json PATH` writes full per-claim records
 latency, tokens, labeled cost estimate); `--out PATH` also saves the
 human report. Per-call export from any local history:
 `python3 app/cli.py --ledger`.
+
+### 7.4b Calibration claim set (mock gate + live deviation report)
+
+```bash
+python3 scripts/calibration.py --mode mock --json calibration.json
+```
+
+Runs the fixed 16-claim calibration set (`docs/CALIBRATION-CLAIMS.md`:
+4 supported-consensus, 4 refuted-consensus, 4 split-no-escalation,
+4 escalated) and prints expected-vs-observed class/final/counts per claim
+plus split/escalation/consensus **rates on both sides**. Expected mock
+rates (by construction): split 8/16 (0.50), escalation 4/16 (0.25),
+consensus 8/16 (0.50). Expected mock exit 0 with `Matches: 16/16`;
+any mock mismatch exits 1 (deterministic hash-seeded expectations — a
+mismatch is a regression, never relabel it). Against a live nexus server
+(`--mode nexus --base-url http://127.0.0.1:8090`) the same table is a
+deviation measurement and exits 0 unless `--strict` is passed; setup
+errors (mode mismatch / nexus-not-ready) exit 2 with no report, same
+guard as §7.4. Mock rates are hash-seeded panel patterns, **not**
+ground-truth labels and not a measured Nexus split rate. Variant A
+90-second timing proof (measured per-beat against these commands and the
+real UI): `docs/DEMO-PLAN.md` §"Variant A timing proof".
 
 ### 7.5 Nexus variant (only after the owner claims the pass — runbook §0)
 

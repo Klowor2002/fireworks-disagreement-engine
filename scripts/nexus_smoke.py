@@ -14,12 +14,14 @@ Exit codes:
   2  setup error: ENGINE_MODE is not nexus, Nexus vars are missing/invalid,
      or the claim is invalid — no network call is attempted
 
-Stdout on a run carries the per-call ledger rows (routed model id from the
-API response, latency, tokens, attempts, cost estimate labeled
-``cost_is_estimated: true``) — the usage-proof artifact to capture (see
-docs/NEXUS-ACTIVATION-RUNBOOK.md). Mock mode is never accepted here: this
-script exists to prove live Nexus wiring, so it refuses mock instead of
-emitting a mislabeled "nexus" result.
+Stdout on a run is exactly ONE JSON document (parseable as-is when saved
+to the evidence ``.json`` file the runbook describes): on exit 0/1 it
+carries the preflight fields merged into the payload plus the per-call
+ledger rows (routed model id from the API response, latency, tokens,
+attempts, cost estimate labeled ``cost_is_estimated: true``); on exit 2
+it carries the preflight JSON alone. Human status lines go to stderr.
+Mock mode is never accepted here: this script exists to prove live Nexus
+wiring, so it refuses mock instead of emitting a mislabeled "nexus" result.
 """
 import argparse, json, os, sys
 
@@ -43,15 +45,16 @@ def main(argv=None):
 
     key = os.environ.get("NEXUS_API_KEY", "").strip()
     cfg = config_status()
-    print(_scrub(json.dumps({
+    preflight = {
         "mode": cfg["mode"],
         "ready_for_nexus": cfg["ready_for_nexus"],
         "missing_nexus_vars": cfg["missing_nexus_vars"],
         "panel_models": cfg["panel_models"],
         "escalation_model": cfg["escalation_model"],
-    }, indent=2), key), flush=True)
+    }
 
     if cfg["mode"] != "nexus":
+        print(_scrub(json.dumps(preflight, indent=2), key), flush=True)
         print(_scrub(
             f"error: ENGINE_MODE is {cfg['mode']!r}, not 'nexus'. "
             "Set ENGINE_MODE=nexus and the NEXUS_* vars from your local "
@@ -60,6 +63,7 @@ def main(argv=None):
             file=sys.stderr)
         return 2
     if not cfg["ready_for_nexus"]:
+        print(_scrub(json.dumps(preflight, indent=2), key), flush=True)
         print(_scrub(
             "error: Nexus not ready (missing: "
             + ", ".join(cfg["missing_nexus_vars"]) + "). "
@@ -72,10 +76,12 @@ def main(argv=None):
     try:
         result = run_panel(a.claim, mode="nexus")
     except ValueError as e:
+        print(_scrub(json.dumps(preflight, indent=2), key), flush=True)
         print(_scrub(f"error: {e}", key), file=sys.stderr)
         return 2
 
     payload = {
+        **preflight,
         "mode": result["mode"],
         "claim": result["claim"],
         "final_verdict": result["final_verdict"],
@@ -105,7 +111,7 @@ def main(argv=None):
         return 1
     print(_scrub(
         "smoke OK: nexus panel answered; capture this stdout plus the "
-        "redacted dashboard frame as usage proof.", key))
+        "redacted dashboard frame as usage proof.", key), file=sys.stderr)
     return 0
 
 
