@@ -204,7 +204,7 @@ python3 tests/test_usage_proof.py  # expected last line: ALL USAGE-PROOF TESTS P
 ```
 
 (13 engine test functions, 1 HTTP server test, 3 rehearsal tests,
-9 usage-proof tests in `tests/test_usage_proof.py` — run that file too.)
+11 usage-proof tests in `tests/test_usage_proof.py` — run that file too.)
 
 ### 7.2 CLI smoke (mock)
 

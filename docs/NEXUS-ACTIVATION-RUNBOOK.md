@@ -78,11 +78,14 @@ with no traceback and no key value anywhere in stdout/stderr.
 
 ```bash
 python3 scripts/nexus_smoke.py
-# exit 0: stdout JSON has "mode": "nexus" and ledger_rows with per-call
-#         routed_model / latency_ms / tokens_in / tokens_out / attempts /
-#         cost_usd_est (cost_is_estimated: true on every row)
-# exit 1: panel answered with errors/unparsed replies — rows still print;
-#         record which routed_model/error, fix wiring/models, re-run
+# exit 0: stdout is one JSON document with "smoke": "OK", "mode": "nexus"
+#         and ledger_rows with per-call routed_model / latency_ms /
+#         tokens_in / tokens_out / attempts / cost_usd_est
+#         (cost_is_estimated: true on every row); panel AND any
+#         adjudicator call parsed
+# exit 1: "smoke": "FAILED" — some call (panel or escalation) errored/
+#         unparsed; rows still emit, record which routed_model/error,
+#         fix wiring/models, re-run
 ```
 
 Capture stdout to a private evidence file outside git (e.g.
