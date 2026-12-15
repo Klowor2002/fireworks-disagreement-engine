@@ -13,7 +13,7 @@ Executable aids (all stdlib, key value never printed):
 | Aid | Command | Proves |
 |-----|---------|--------|
 | Preflight | `python3 app/cli.py --config` | wiring booleans + missing-var names only |
-| Smoke | `python3 scripts/nexus_smoke.py` | one live panel claim; exit 2 clean with no/invalid key wiring, exit 1 if panel calls fail, exit 0 only on a parsed nexus panel |
+| Smoke | `python3 scripts/nexus_smoke.py` | one live panel claim; exit 2 clean with no/invalid key wiring, exit 1 if panel/adjudicator calls fail, exit 0 only on a parsed nexus panel (+ adjudicator when fired); stdout one JSON doc with `smoke: OK/FAILED` |
 | Ledger export | `python3 app/cli.py --ledger` | flat per-call rows from local history: `routed_model` (model id from the API response, `not_returned` when absent), latency, tokens, attempts, `cost_usd_est` with `cost_is_estimated: true` |
 | Rehearsal | `python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | live splits table + per-claim `ledger_rows`; exits 2 before any claim if the server is nexus-but-not-ready |
 | Calibration | `python3 scripts/calibration.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | 16-claim expected-vs-observed report: split/escalation/consensus rates vs mock baseline (expected split 0.50, escalation 0.25); live deviations are measurements unless `--strict`; mock run is a hard 16/16 gate (see `docs/CALIBRATION-CLAIMS.md`) |
@@ -79,11 +79,14 @@ with no traceback and no key value anywhere in stdout/stderr.
 
 ```bash
 python3 scripts/nexus_smoke.py
-# exit 0: stdout JSON has "mode": "nexus" and ledger_rows with per-call
-#         routed_model / latency_ms / tokens_in / tokens_out / attempts /
-#         cost_usd_est (cost_is_estimated: true on every row)
-# exit 1: panel answered with errors/unparsed replies — rows still print;
-#         record which routed_model/error, fix wiring/models, re-run
+# exit 0: stdout is one JSON document with "smoke": "OK", "mode": "nexus"
+#         and ledger_rows with per-call routed_model / latency_ms /
+#         tokens_in / tokens_out / attempts / cost_usd_est
+#         (cost_is_estimated: true on every row); panel AND any
+#         adjudicator call parsed
+# exit 1: "smoke": "FAILED" — some call (panel or escalation) errored/
+#         unparsed; rows still emit, record which routed_model/error,
+#         fix wiring/models, re-run
 ```
 
 Capture stdout to a private evidence file outside git (e.g.

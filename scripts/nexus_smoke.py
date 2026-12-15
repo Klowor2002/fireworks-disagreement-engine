@@ -9,19 +9,21 @@ errors (output is also scrubbed for the key substring as defense in depth).
 
 Exit codes:
   0  smoke passed: one nexus panel answered with every panel entry parsed
-  1  smoke ran but failed: at least one panel call errored/unparsed
-     (the per-call ledger rows are still printed on stdout)
+     AND the adjudicator entry parsed too, when escalation fired
+  1  smoke ran but failed: at least one call (panel or escalation)
+     errored/unparsed (per-call ledger rows are still emitted)
   2  setup error: ENGINE_MODE is not nexus, Nexus vars are missing/invalid,
      or the claim is invalid — no network call is attempted
 
-Stdout on a run is exactly ONE JSON document (parseable as-is when saved
-to the evidence ``.json`` file the runbook describes): on exit 0/1 it
-carries the preflight fields merged into the payload plus the per-call
-ledger rows (routed model id from the API response, latency, tokens,
-attempts, cost estimate labeled ``cost_is_estimated: true``); on exit 2
-it carries the preflight JSON alone. Human status lines go to stderr.
-Mock mode is never accepted here: this script exists to prove live Nexus
-wiring, so it refuses mock instead of emitting a mislabeled "nexus" result.
+Stdout is exactly one JSON document on every path (``smoke`` is
+``"OK"``/``"FAILED"`` on run paths; diagnostics go to stderr), so the
+captured stdout can be parsed directly as the evidence artifact.
+Stdout on a run carries the per-call ledger rows (routed model id from the
+API response, latency, tokens, attempts, cost estimate labeled
+``cost_is_estimated: true``) — the usage-proof artifact to capture (see
+docs/NEXUS-ACTIVATION-RUNBOOK.md). Mock mode is never accepted here: this
+script exists to prove live Nexus wiring, so it refuses mock instead of
+emitting a mislabeled "nexus" result.
 """
 import argparse, json, os, sys
 
@@ -45,7 +47,7 @@ def main(argv=None):
 
     key = os.environ.get("NEXUS_API_KEY", "").strip()
     cfg = config_status()
-    preflight = {
+    ready = {
         "mode": cfg["mode"],
         "ready_for_nexus": cfg["ready_for_nexus"],
         "missing_nexus_vars": cfg["missing_nexus_vars"],
@@ -53,8 +55,11 @@ def main(argv=None):
         "escalation_model": cfg["escalation_model"],
     }
 
+    def _emit(doc):
+        print(_scrub(json.dumps(doc, indent=2), key), flush=True)
+
     if cfg["mode"] != "nexus":
-        print(_scrub(json.dumps(preflight, indent=2), key), flush=True)
+        _emit(ready)
         print(_scrub(
             f"error: ENGINE_MODE is {cfg['mode']!r}, not 'nexus'. "
             "Set ENGINE_MODE=nexus and the NEXUS_* vars from your local "
@@ -63,7 +68,7 @@ def main(argv=None):
             file=sys.stderr)
         return 2
     if not cfg["ready_for_nexus"]:
-        print(_scrub(json.dumps(preflight, indent=2), key), flush=True)
+        _emit(ready)
         print(_scrub(
             "error: Nexus not ready (missing: "
             + ", ".join(cfg["missing_nexus_vars"]) + "). "
@@ -76,12 +81,17 @@ def main(argv=None):
     try:
         result = run_panel(a.claim, mode="nexus")
     except ValueError as e:
-        print(_scrub(json.dumps(preflight, indent=2), key), flush=True)
+        _emit(ready)
         print(_scrub(f"error: {e}", key), file=sys.stderr)
         return 2
 
+    panel = result.get("panel") or []
+    entries = list(panel) + ([result["escalation"]] if result.get("escalation") else [])
+    failed = [p for p in entries if not p.get("parse_ok") or "error" in p]
+    smoke_failed = result.get("mode") != "nexus" or not panel or bool(failed)
     payload = {
-        **preflight,
+        **ready,
+        "smoke": "FAILED" if smoke_failed else "OK",
         "mode": result["mode"],
         "claim": result["claim"],
         "final_verdict": result["final_verdict"],
@@ -98,20 +108,16 @@ def main(argv=None):
         },
         "ledger_rows": ledger_rows(result),
     }
-    print(_scrub(json.dumps(payload, indent=2), key), flush=True)
+    _emit(payload)
 
-    panel = result.get("panel") or []
-    failed = [p for p in panel if not p.get("parse_ok") or "error" in p]
-    if result.get("mode") != "nexus" or not panel or failed:
+    if smoke_failed:
         print(_scrub(
-            f"smoke FAILED: {len(failed)} of {len(panel)} panel calls "
-            "errored or returned unparseable output (see ledger_rows).",
+            f"smoke FAILED: {len(failed)} of {len(entries)} calls "
+            "(panel + escalation when fired) errored or returned "
+            "unparseable output (see ledger_rows).",
             key),
             file=sys.stderr)
         return 1
-    print(_scrub(
-        "smoke OK: nexus panel answered; capture this stdout plus the "
-        "redacted dashboard frame as usage proof.", key), file=sys.stderr)
     return 0
 
 

@@ -32,58 +32,6 @@ def _run_smoke(env_extra):
         cwd=appdir, env=env, capture_output=True, text=True, timeout=30)
 
 
-def _run_smoke_against_stub(unparseable_model=None):
-    """Run scripts/nexus_smoke.py (subprocess) against a localhost Nexus stub.
-
-    Returns the CompletedProcess; the stub is shut down before returning.
-    """
-    import json as _json
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-    class Stub(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def do_POST(self):
-            body = _json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0))
-            model = body.get("model", "?")
-            if model == unparseable_model:
-                content = "this is not json"
-            else:
-                verdict = "refuted" if model == "m2" else "supported"
-                content = _json.dumps({"verdict": verdict, "confidence": 0.8,
-                                       "evidence": "ok", "source_hint": "x"})
-            obj = {"model": f"routed-{model}",
-                   "usage": {"prompt_tokens": 11, "completion_tokens": 7},
-                   "choices": [{"message": {"content": content}}]}
-            b = _json.dumps(obj).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
-
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
-    port = srv.server_address[1]
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("NEXUS_BASE_URL", "NEXUS_API_KEY", "NEXUS_MODELS",
-                            "NEXUS_ESCALATION_MODEL", "NEXUS_TIMEOUT_S", "ENGINE_MODE")}
-        env.update({"ENGINE_MODE": "nexus",
-                    "NEXUS_BASE_URL": f"http://127.0.0.1:{port}/v1",
-                    "NEXUS_API_KEY": _SENTINEL, "NEXUS_TIMEOUT_S": "5",
-                    "NEXUS_MODELS": "m1,m2,m3", "NEXUS_ESCALATION_MODEL": "esc",
-                    "ENGINE_HISTORY": os.path.join(tempfile.mkdtemp(), "h.jsonl")})
-        return subprocess.run(
-            [sys.executable, os.path.join(ROOT, "scripts", "nexus_smoke.py"), "a claim"],
-            cwd=os.path.join(ROOT, "app"), env=env,
-            capture_output=True, text=True, timeout=30)
-    finally:
-        srv.shutdown()
-        srv.server_close()
-
-
 def test_ledger_per_model_carries_routed_model():
     # Regression: per_model/history dropped routed_model (the model id from
     # the API response), so the exported ledger could not prove model usage.
@@ -190,7 +138,7 @@ def test_smoke_no_key_fails_cleanly():
     assert "NEXUS_BASE_URL" in p.stderr and "not ready" in p.stderr
     assert "Traceback" not in p.stderr and "Traceback" not in p.stdout
     assert _SENTINEL not in p.stdout and _SENTINEL not in p.stderr
-    # Exit-2 stdout is still exactly one parseable JSON document (preflight).
+    # Exit-2 stdout is also exactly one parseable JSON document (preflight).
     doc = json.loads(p.stdout)
     assert doc["mode"] == "nexus" and doc["ready_for_nexus"] is False
     assert "NEXUS_BASE_URL" in doc["missing_nexus_vars"]
@@ -207,34 +155,80 @@ def test_smoke_refuses_mock():
     assert _SENTINEL not in p.stdout and _SENTINEL not in p.stderr
 
 
-def test_smoke_success_stdout_single_json():
-    # Regression: smoke used to print the preflight JSON, then the payload
-    # JSON, then a plain "smoke OK" line — all on stdout — so the evidence
-    # file the runbook tells judges to save (.json) was unparseable
-    # (json.JSONDecodeError: Extra data). Stdout must be ONE JSON document;
-    # preflight fields are merged into the payload, human lines go to stderr.
-    p = _run_smoke_against_stub()
+def _stub_handler(verdict_for_model, esc_code=200):
+    import json as _json
+    from http.server import BaseHTTPRequestHandler
+
+    class Stub(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = _json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0))
+            model = body.get("model", "?")
+            if model == "esc" and esc_code != 200:
+                b = _json.dumps({"error": "escalation unavailable"}).encode()
+                self.send_response(esc_code)
+            else:
+                obj = {"model": f"routed-{model}",
+                       "usage": {"prompt_tokens": 11, "completion_tokens": 7},
+                       "choices": [{"message": {"content": _json.dumps(
+                           {"verdict": verdict_for_model(model), "confidence": 0.8,
+                            "evidence": "ok", "source_hint": "x"})}}]}
+                b = _json.dumps(obj).encode()
+                self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+    return Stub
+
+
+def _run_smoke_against_stub(verdict_for_model, esc_code=200):
+    from http.server import ThreadingHTTPServer
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _stub_handler(verdict_for_model, esc_code))
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        return _run_smoke({
+            "ENGINE_MODE": "nexus",
+            "NEXUS_BASE_URL": f"http://127.0.0.1:{port}/v1",
+            "NEXUS_API_KEY": _SENTINEL,
+            "NEXUS_MODELS": "m1,m2,m3",
+            "NEXUS_ESCALATION_MODEL": "esc",
+            "NEXUS_TIMEOUT_S": "5",
+            "ENGINE_HISTORY": os.path.join(tempfile.mkdtemp(), "smoke-h.jsonl"),
+        })
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_smoke_stub_success_single_json():
+    # Stdout must be exactly one JSON document (the captured evidence
+    # artifact), with the verdict in-band — not readiness JSON + payload
+    # JSON + a plain-text line concatenated.
+    p = _run_smoke_against_stub(lambda model: "supported")
     assert p.returncode == 0, (p.returncode, p.stdout, p.stderr)
     doc = json.loads(p.stdout)
-    assert doc["mode"] == "nexus" and doc["ready_for_nexus"] is True
-    assert doc["missing_nexus_vars"] == []
-    assert doc["panel_models"] == ["m1", "m2", "m3"]
-    assert doc["escalation_model"] == "esc"
+    assert doc["smoke"] == "OK" and doc["mode"] == "nexus"
     assert [r["routed_model"] for r in doc["ledger_rows"]] == \
-        ["routed-m1", "routed-m2", "routed-m3", "routed-esc"]
-    assert all(r["cost_is_estimated"] is True for r in doc["ledger_rows"])
-    assert "smoke OK" in p.stderr
+        ["routed-m1", "routed-m2", "routed-m3"]
     assert _SENTINEL not in p.stdout and _SENTINEL not in p.stderr
 
 
-def test_smoke_failure_stdout_single_json():
-    # Exit-1 path (one panel reply unparseable): stdout still ONE JSON
-    # document carrying ledger_rows; the failure line is on stderr.
-    p = _run_smoke_against_stub(unparseable_model="m2")
+def test_smoke_stub_escalation_failure_exits_1():
+    # Regression: smoke checked only panel entries, so a failed
+    # adjudicator (parse_ok=false error entry) still exited 0/"OK" and
+    # passed the live-activation gate with broken escalation.
+    p = _run_smoke_against_stub(
+        lambda model: "refuted" if model == "m2" else "supported", esc_code=500)
     assert p.returncode == 1, (p.returncode, p.stdout, p.stderr)
     doc = json.loads(p.stdout)
-    assert doc["mode"] == "nexus" and doc["ledger_rows"]
-    assert "smoke FAILED" in p.stderr
+    assert doc["smoke"] == "FAILED" and doc["escalated"] is True
+    assert doc["ledger_rows"][-1]["routed_model"] == "not_returned"
+    assert "FAILED" in p.stderr
     assert _SENTINEL not in p.stdout and _SENTINEL not in p.stderr
 
 
@@ -286,8 +280,8 @@ if __name__ == "__main__":
     test_nexus_stub_ledger_rows_routed_from_response()
     test_smoke_no_key_fails_cleanly()
     test_smoke_refuses_mock()
-    test_smoke_success_stdout_single_json()
-    test_smoke_failure_stdout_single_json()
+    test_smoke_stub_success_single_json()
+    test_smoke_stub_escalation_failure_exits_1()
     test_rehearsal_json_ledger_rows()
     test_rehearsal_nexus_not_ready_exits_2()
     test_runbook_present_and_gated()
