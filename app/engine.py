@@ -324,6 +324,61 @@ def read_history(limit=20):
     except Exception:
         return []
 
+def ledger_rows(result):
+    """Flat per-call usage-proof rows for one run_panel result.
+
+    Each row carries the model id the API reported in its response
+    (``routed_model``; ``not_returned`` when the API omitted it), latency,
+    tokens and the cost estimate. Cost is always labeled an estimate:
+    ``cost_is_estimated`` is True until dashboard pricing is wired.
+    """
+    entries = list(result.get("panel") or [])
+    if result.get("escalation"):
+        entries.append(result["escalation"])
+    rows = []
+    for p in entries:
+        rows.append({
+            "model": p.get("model"),
+            "routed_model": p.get("routed_model") or "not_returned",
+            "mode": p.get("mode", result.get("mode")),
+            "verdict": p.get("verdict"),
+            "latency_ms": p.get("latency_ms"),
+            "tokens_in": p.get("tokens_in"),
+            "tokens_out": p.get("tokens_out"),
+            "attempts": p.get("attempts"),
+            "cost_usd_est": p.get("cost_usd_est"),
+            "cost_is_estimated": True,
+        })
+    return rows
+
+
+def ledger_rows_from_history(rows):
+    """Flatten history.jsonl rows (as returned by read_history) to per-call rows.
+
+    Pre-fix history rows have no per-call ``routed_model``; those rows get
+    ``not_returned`` rather than an invented model id.
+    """
+    out = []
+    for r in rows or []:
+        ledger = r.get("ledger") or {}
+        for p in ledger.get("per_model") or []:
+            out.append({
+                "ts": r.get("ts"),
+                "claim": r.get("claim"),
+                "mode": r.get("mode"),
+                "final_verdict": r.get("final_verdict"),
+                "model": p.get("model"),
+                "routed_model": p.get("routed_model") or "not_returned",
+                "latency_ms": p.get("latency_ms"),
+                "tokens_in": p.get("tokens_in"),
+                "tokens_out": p.get("tokens_out"),
+                "attempts": p.get("attempts"),
+                "cost_usd_est": p.get("cost_usd_est"),
+                "cost_is_estimated": bool(ledger.get("cost_is_estimated", True)),
+            })
+    return out
+
+
 def _validate_claim(claim):
     if not isinstance(claim, str):
         raise ValueError("claim must be a string")
@@ -406,7 +461,7 @@ def run_panel(claim, mode=None):
                    "cost_usd_est": None if total_cost is None else round(total_cost, 6),
                    "cost_is_estimated": True,
                    "per_model": [{k: p[k] for k in
-                       ("model", "latency_ms", "tokens_in", "tokens_out", "cost_usd_est", "attempts")}
+                       ("model", "routed_model", "latency_ms", "tokens_in", "tokens_out", "cost_usd_est", "attempts")}
                        for p in ledger]},
     }
     append_history(result)

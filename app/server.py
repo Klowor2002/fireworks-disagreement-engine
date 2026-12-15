@@ -305,10 +305,10 @@ async function run(){
    <section class=ledger>
     <div class=ledger-head><h3>Cost &amp; latency ledger</h3>
      <span>${esc(d.mode||'')} · ${d.ledger.calls} calls · ${esc(d.evidence_label||'model-provided evidence')} · estimates until Nexus pricing is wired</span></div>
-    <table><tr><th>Model</th><th>Attempts</th><th>Latency</th><th>Tokens in/out</th><th>Cost est.</th></tr>
-    ${d.ledger.per_model.map(p=>`<tr><td>${esc(p.model)}</td><td>${p.attempts??1}</td><td>${p.latency_ms} ms</td>
+    <table><tr><th>Model</th><th>Routed</th><th>Attempts</th><th>Latency</th><th>Tokens in/out</th><th>Cost est.</th></tr>
+    ${d.ledger.per_model.map(p=>`<tr><td>${esc(p.model)}</td><td>${esc(p.routed_model||'not_returned')}</td><td>${p.attempts??1}</td><td>${p.latency_ms} ms</td>
       <td>${p.tokens_in??'—'} / ${p.tokens_out??'—'}</td><td>${money(p.cost_usd_est)}</td></tr>`).join('')}
-    <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td><td></td>
+    <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td><td></td><td></td>
       <td>${money(d.ledger.cost_usd_est)}</td></tr></table></section>`;
   out.scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){out.innerHTML=`<div class=error>Panel could not convene: ${esc(e.message)}</div>`;}

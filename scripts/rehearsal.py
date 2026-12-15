@@ -16,7 +16,11 @@ Re-run unchanged against live Nexus after the coupon wiring lands, e.g.:
 
 With --base-url the harness reuses an already-running server; if its
 /api/config mode disagrees with an explicit --mode it exits 2 instead of
-emitting a mislabeled table. --json PATH writes full per-claim records.
+emitting a mislabeled table. A nexus-mode server that is not
+ready_for_nexus (missing vars named only, never values) likewise exits 2
+before any claim runs. --json PATH writes full per-claim records
+(including per-call ledger_rows: routed model, latency, tokens, and the
+labeled cost estimate).
 Exit codes: 0 all claims answered, 1 at least one claim failed, 2 setup error.
 """
 import argparse, json, os, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
@@ -95,7 +99,24 @@ def run_claims(base_url):
                        "confidence": p.get("confidence")} for p in r.get("panel") or []],
             "ledger": {"calls": (r.get("ledger") or {}).get("calls"),
                        "total_latency_ms": (r.get("ledger") or {}).get("total_latency_ms"),
-                       "cost_usd_est": (r.get("ledger") or {}).get("cost_usd_est")},
+                       "cost_usd_est": (r.get("ledger") or {}).get("cost_usd_est"),
+                       "cost_is_estimated": (r.get("ledger") or {}).get("cost_is_estimated", True)},
+            # Per-call usage-proof rows (routed model from the API response,
+            # latency, tokens, labeled cost estimate) for --json consumers;
+            # the human splits table is unchanged.
+            "ledger_rows": [
+                {"model": p.get("model"),
+                 "routed_model": p.get("routed_model") or "not_returned",
+                 "mode": p.get("mode", r.get("mode")),
+                 "verdict": p.get("verdict"),
+                 "latency_ms": p.get("latency_ms"),
+                 "tokens_in": p.get("tokens_in"),
+                 "tokens_out": p.get("tokens_out"),
+                 "attempts": p.get("attempts"),
+                 "cost_usd_est": p.get("cost_usd_est"),
+                 "cost_is_estimated": True}
+                for p in list(r.get("panel") or [])
+                + ([r["escalation"]] if r.get("escalation") else [])],
         })
     return records, failures
 
@@ -184,6 +205,12 @@ def main(argv=None):
                       f"{config.get('mode')!r} at {base_url}; refusing to emit a mislabeled table",
                       file=sys.stderr)
                 return 2
+            if config.get("mode") == "nexus" and not config.get("ready_for_nexus"):
+                print("error: server mode is nexus but Nexus is not configured "
+                      f"(missing: {', '.join(config.get('missing_nexus_vars') or [])}); "
+                      "refusing to emit a mislabeled table",
+                      file=sys.stderr)
+                return 2
         else:
             mode = a.mode or "mock"
             port = a.port or _free_port()
@@ -206,6 +233,12 @@ def main(argv=None):
                 return 2
             if config.get("mode") != mode:
                 print(f"error: spawned server reports mode {config.get('mode')!r}, expected {mode!r}",
+                      file=sys.stderr)
+                return 2
+            if mode == "nexus" and not config.get("ready_for_nexus"):
+                print("error: spawned server mode is nexus but Nexus is not configured "
+                      f"(missing: {', '.join(config.get('missing_nexus_vars') or [])}); "
+                      "refusing to emit a mislabeled table",
                       file=sys.stderr)
                 return 2
         records, failures = run_claims(base_url)

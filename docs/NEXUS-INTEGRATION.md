@@ -1,5 +1,15 @@
 # Nexus integration route — Disagreement Engine
 
+## Update 15 Dec 2026 (owner): pass email arrived, card decision pending
+- The Nexus Pass email has arrived. The claim page requires a **card +
+  auto-renew after the 7 free days**; the owner's decision on those
+  terms is **pending**. **No claim, card, or key exists** — the PAY
+  RULE gate below still stops any agent from proceeding. Exact
+  activation steps, the one-command smoke (`scripts/nexus_smoke.py`),
+  the per-call ledger export (`app/cli.py --ledger`), judge evidence,
+  and the mock-only demo contingency live in
+  `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Mock mode remains the default.
+
 ## Approval (verified 2026-12-12 22:10 WIB, Gmail demboklowor17@gmail.com)
 - APPROVED: "Your Fireworks Ultra-fast Buildathon registration is approved!"
   from fireworks-ultra-fast-buildathon-no-reply@hackersquad.io,
@@ -31,7 +41,8 @@
   attempt count. Tokens/cost are `null` (shown "—") when the API returns no
   usable `usage`, never a fabricated 0 — that ledger + history.jsonl is the
   demo-side evidence matching the private Nexus usage-proof screenshot.
-- ⚠️ UNVERIFIED until Dec 14 coupon/redemption docs: exact Nexus base URL,
+- ⚠️ UNVERIFIED until the pass is claimed (email arrived 15 Dec; card
+  decision pending) and dashboard/redemption docs confirm: exact Nexus base URL,
   model ids available under Nexus Auto open-weights-only, per-call pricing
   (ledger cost stays marked estimated), and whether redemption asks for a
   card hold / auto-renew. General Fireworks inference API
@@ -44,7 +55,9 @@
   decision, never assumed. No card step has been taken.
 
 ## Dec 14 wiring checklist (agent)
-1. Read coupon email (Gmail demboklowor17@gmail.com); redeem with same email.
+1. Read coupon email (Gmail demboklowor17@gmail.com); redeem with same
+   email — only after the owner's explicit card/auto-renew decision
+   (runbook §0; email arrived 15 Dec, decision pending).
 2. Card/auto-renew check → PAY RULE stop if present.
 3. From Nexus dashboard/docs: base URL, 3 open-weight model ids +
    1 reasoning escalation id, pricing → fill .env from .env.example

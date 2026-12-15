@@ -24,7 +24,11 @@ screen + voiceover, English with captions burned in.
    build-week experience, not scripted hype).
 
 ## Rehearsal gates
-- [ ] Approval email + Nexus access, NO card hold/auto-renew (PAY RULE)
+- [ ] Nexus Pass claimed only after the owner's explicit card/auto-renew
+      decision (email arrived; decision pending — agents take NO card
+      step; PAY RULE + `docs/NEXUS-ACTIVATION-RUNBOOK.md` §0). If
+      declined/pending: Variant A mock-only contingency with honest
+      no-Nexus-usage disclosure (submission-pack §5)
 - [ ] Real model ids + pricing wired; ledger cost = dashboard-consistent
 - [ ] 3 rehearsal claims: one clear-supported, one clear-refuted, one split
 - [ ] Record at ≥1280×720, measure file (resolution/bitrate/duration),

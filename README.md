@@ -25,8 +25,11 @@ live panel, no split, no escalation, no ledger.
 1. **Panel** — 3 open-weight models, no shared context, each returns
    `{verdict: supported|refuted|uncertain, confidence, evidence, source_hint}`.
 2. **Agreement score** — majority verdict + dissent list.
-3. **Escalation** — on any split, a reasoning model adjudicates with the full
-   panel evidence; its verdict is final, dissent stays visible.
+3. **Escalation** — only on a real conflict (supported AND refuted both
+   present, including 1-1-1) does a reasoning model adjudicate with the full
+   panel evidence; its verdict is final, dissent stays visible. A 2+1
+   uncertain split keeps the majority verdict with dissent noted, no
+   adjudicator call.
 4. **Ledger** — per-model latency, tokens in/out, estimated USD cost, wall time.
 
 ## Run it
@@ -35,7 +38,9 @@ live panel, no split, no escalation, no ledger.
 python3 app/server.py              # terminal 1: http://127.0.0.1:8090, mock mode, $0
 python3 app/cli.py "a claim"       # terminal 2: CLI verdict; --config / --history too
 python3 scripts/rehearsal.py --mode mock   # fixed 10-claim splits table (mock-labeled)
-python3 tests/test_engine.py       # offline tests (also: tests/test_server.py, tests/test_rehearsal.py)
+python3 scripts/nexus_smoke.py "a claim"   # one-command Nexus proof: exit 2 clean with no key (never prints the key)
+python3 app/cli.py --ledger      # per-call ledger export from local history (routed model, latency, tokens, est. cost)
+python3 tests/test_engine.py       # offline tests (also: tests/test_server.py, tests/test_rehearsal.py, tests/test_usage_proof.py)
 ```
 
 Mock mode is deterministic and offline (hash-seeded verdicts) so the demo
@@ -50,13 +55,13 @@ NEXUS_ESCALATION_MODEL="<reasoning-model>" python3 app/server.py
 Copy `.env.example` to `.env` (0600, gitignored) as a checklist and source it
 (`set -a; . ./.env; set +a`) — the server does not auto-load `.env`, the vars
 must be in the process environment. `NEXUS_TIMEOUT_S` (optional, default 60,
-range 1–120) bounds each Nexus call attempt. **Still to verify when the Nexus
-pass arrives** (promo code pending at last update — see Status box): exact
-Nexus base URL, open-weight model ids, whether usage/pricing is returned per
-call, and that claiming the Nexus pass needs no card hold / auto-renew (PAY
-RULE gate — if a card is required, that is the builder's explicit decision,
-not assumed). Until verified, ledger cost stays an explicit estimate and
-`routed_model` shows `not_returned` when the API omits it.
+range 1–120) bounds each Nexus call attempt. **Still to verify after the
+owner claims the pass** (Nexus Pass email arrived; claim requires a card +
+auto-renew after 7 free days and the owner's decision is pending — see
+Status box and `docs/NEXUS-ACTIVATION-RUNBOOK.md`): exact Nexus base URL,
+open-weight model ids, and whether usage/pricing is returned per call.
+Until verified, ledger cost stays an explicit estimate and `routed_model`
+shows `not_returned` when the API omits it.
 
 ## Status / honesty box
 
@@ -66,15 +71,17 @@ not assumed). Until verified, ledger cost stays an explicit estimate and
   build week; disclose substantial prior work), the submission repo is
   created fresh in build week and this scaffold is disclosed as prior
   prep, with the Nexus integration + product built 14–19 Dec.
-- Application submitted 11 Dec, **APPROVED 12 Dec 06:47 WIB** (email verified). Nexus promo-code email expected Mon 14 Dec (US time; 14 Dec 08:26 WIB heads-up email said it comes separately "tomorrow" from Sunday PT) and **not yet arrived at last update** — Nexus base URL, model ids and pricing stay unverified until the email/dashboard confirm them; signup must use demboklowor17@gmail.com. See docs/NEXUS-INTEGRATION.md.
-- No registration/payment/card step taken by this scaffold.
+- Application submitted 11 Dec, **APPROVED 12 Dec 06:47 WIB** (email verified). The Nexus Pass email **arrived** (owner-confirmed 15 Dec); the claim page requires a **card + auto-renew after 7 free days**, so claiming is gated on the owner's explicit decision (pending) — activation steps and judge evidence are in `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Nexus base URL, model ids and pricing stay unverified placeholders until the claimed dashboard confirms them; signup must use demboklowor17@gmail.com. See docs/NEXUS-INTEGRATION.md.
+- **No claim, payment, or card step taken** — no Nexus key exists in this repo; mock mode remains the flawless, honestly labeled default.
 - Costs in the ledger are **estimates** until Nexus pricing is wired from
   the dashboard; the UI says so.
 - AI assistance disclosed per rules (built with an AI coding assistant).
 
 **Judge runbook + submission pack:** `docs/SUBMISSION-PACK.md` (cold-clone
 steps with expected outputs, 90-second demo scripts, honest limitations).
-Rehearsal harness: `scripts/rehearsal.py`.
+**Nexus activation (card-gated, owner decision pending):**
+`docs/NEXUS-ACTIVATION-RUNBOOK.md`. Rehearsal harness: `scripts/rehearsal.py`;
+one-command live proof: `scripts/nexus_smoke.py`.
 
 ## Cut list (ship discipline)
 

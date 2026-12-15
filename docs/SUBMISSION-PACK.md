@@ -3,10 +3,13 @@
 Copy-ready submission text for the Fireworks Ultra-fast Buildathon (Indie
 track; submit close 21 Dec 14:59 WIB via HackerSquad). Blocks marked
 **PASTE** go into the submission form as-is. Anything in `[BRACKETS]` must
-be filled from verified facts at submit time — at the time of writing the
-Fireworks Nexus promo code had **not yet arrived**, so Nexus base URL,
-model ids and pricing below are explicit placeholders, never invented
-values. Mock-mode results are labeled mock everywhere they appear; the
+be filled from verified facts at submit time — the Nexus Pass email has
+**arrived** (owner-confirmed 15 Dec) but claiming it requires a card +
+auto-renew after 7 free days and the owner's decision is **pending**
+(**no claim/card/key exists**), so Nexus base URL, model ids and pricing
+below remain explicit placeholders, never invented values (activation:
+`docs/NEXUS-ACTIVATION-RUNBOOK.md`). Mock-mode results are labeled mock
+everywhere they appear; the
 sample harness table in §8 is a mock rehearsal, not a measured Nexus
 split rate.
 
@@ -102,12 +105,17 @@ with real input → favorite-feature line) per `docs/DEMO-PLAN.md`;
 re-check final length/format rules before recording. Both variants run
 the same 90-second beats; only the backend and the claims differ.
 
-### Variant A — mock rehearsal (record now; rehearsal only)
+### Variant A — mock rehearsal / mock-only contingency (record now)
 
-Purpose: timing, framing and UI-flow practice at $0 with no key. **Never
-submit this cut as Nexus proof** — the on-screen `MOCK · OFFLINE DEMO`
-badge and per-result "MOCK verdict" banner are visible throughout, by
-design.
+Purpose: timing, framing and UI-flow practice at $0 with no key — and,
+while the owner's card/auto-renew decision is pending (or if declined),
+the only honest cut that can be submitted. **Never submit this cut as
+Nexus proof** — the on-screen `MOCK · OFFLINE DEMO` badge and per-result
+"MOCK verdict" banner are visible throughout, by design. A Variant A
+submission must state plainly that no live Nexus usage is claimed; if
+eligibility requires real Nexus usage proof, that shortfall is the
+owner's explicit call (`docs/NEXUS-ACTIVATION-RUNBOOK.md` §0/§7), never
+papered over.
 
 | Clock | On screen | Say / do |
 |-------|-----------|----------|
@@ -120,9 +128,12 @@ design.
 
 ### Variant B — Nexus submission cut (record after coupon wiring)
 
-Preconditions (all must hold; see `docs/NEXUS-INTEGRATION.md` checklist):
-coupon redeemed with the registered email and **no card hold/auto-renew
-accepted without the builder's explicit decision**; real base URL + 3
+Preconditions (all must hold; see `docs/NEXUS-INTEGRATION.md` checklist
+and `docs/NEXUS-ACTIVATION-RUNBOOK.md` §0–§6):
+owner card/auto-renew decision recorded and pass claimed with the
+registered email (the claim page requires a card + auto-renew after 7
+free days — **no card hold accepted without the owner's explicit
+decision**); `scripts/nexus_smoke.py` exits 0; real base URL + 3
 open-weight panel ids + reasoning id wired via environment (never
 committed); `cli.py --config` reports `ready_for_nexus: true`; demo
 claim observed to split in at least 2 of 3 live rehearsal runs
@@ -163,7 +174,8 @@ Nexus dashboard proof screenshot.
 >   offline. Its splits/consensus prove flow shape only — never a
 >   measured split rate. The §8 mock table splits 9 of 10 claims by
 >   construction and must not be quoted as Nexus behavior.
-> - Nexus specifics are unverified until the promo code arrives and the
+> - Nexus specifics are unverified until the owner claims the pass
+>   (email arrived; card + auto-renew decision pending) and the
 >   dashboard/docs confirm them: base URL, model ids, per-call pricing,
 >   `usage`/`routed_model` shapes, rate limits, card-hold terms. The
 >   general Fireworks inference API is not assumed to equal Nexus.
@@ -188,9 +200,11 @@ cd fireworks-disagreement-engine
 python3 tests/test_engine.py       # expected last line: ALL TESTS PASS
 python3 tests/test_server.py       # expected last line: ALL SERVER TESTS PASS
 python3 tests/test_rehearsal.py    # expected last line: ALL REHEARSAL TESTS PASS
+python3 tests/test_usage_proof.py  # expected last line: ALL USAGE-PROOF TESTS PASS
 ```
 
-(13 engine test functions, 1 HTTP server test, 3 rehearsal tests.)
+(13 engine test functions, 1 HTTP server test, 3 rehearsal tests,
+9 usage-proof tests in `tests/test_usage_proof.py` — run that file too.)
 
 ### 7.2 CLI smoke (mock)
 
@@ -263,10 +277,13 @@ Spawns its own mock server on a free port (temp history file; repo
 `docs/REHEARSAL-CLAIMS.md`, prints the splits table and exits 0 when all
 10 answered. Expected summary in mock (deterministic):
 `10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5`.
-Full sample output: §8. `--json PATH` writes full per-claim records;
-`--out PATH` also saves the human report.
+Full sample output: §8. `--json PATH` writes full per-claim records
+(including per-call `ledger_rows`: routed model from the API response,
+latency, tokens, labeled cost estimate); `--out PATH` also saves the
+human report. Per-call export from any local history:
+`python3 app/cli.py --ledger`.
 
-### 7.5 Nexus variant (only after the coupon arrives)
+### 7.5 Nexus variant (only after the owner claims the pass — runbook §0)
 
 ```bash
 cp .env.example .env && chmod 600 .env   # fill REAL values locally; never commit .env
@@ -277,15 +294,20 @@ python3 app/cli.py --config               # expect "mode":"nexus", "ready_for_ne
                                           # "missing_nexus_vars":[], "config_problems":[]
 python3 app/cli.py "a real claim"         # expect mode nexus; ledger routed_model per API
                                           # response (or "not_returned"); tokens from usage or null
+python3 scripts/nexus_smoke.py "a real claim"  # one-command proof: exit 0 only on a parsed nexus panel;
+                                          # exit 2 clean (no traceback, key never printed) when not wired
+python3 app/cli.py --ledger               # per-call export: routed_model, latency, tokens, est. cost
 python3 app/server.py                     # badge becomes NEXUS · LIVE only when ready_for_nexus
 python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090
 ```
 
-The harness refuses (exit 2) to emit a table when `--mode` disagrees
-with the server's `/api/config` mode, so a mock server can never produce
-a silently mislabeled "Nexus" table. PAY RULE: if redemption requires a
-card hold, paid plan or auto-renew, stop — that is the builder's
-explicit decision (see `docs/NEXUS-INTEGRATION.md`).
+Full activation steps + judge evidence checklist:
+`docs/NEXUS-ACTIVATION-RUNBOOK.md`. The harness refuses (exit 2) to emit
+a table when `--mode` disagrees with the server's `/api/config` mode or
+when a nexus server is not `ready_for_nexus`, so a mock/unwired server
+can never produce a silently mislabeled "Nexus" table. PAY RULE: the
+claim page requires a card + auto-renew after 7 free days — stop until
+the owner explicitly decides (runbook §0; see `docs/NEXUS-INTEGRATION.md`).
 
 ### 7.6 Troubleshooting
 
@@ -343,6 +365,6 @@ submission notes — do not fake a split.
 | Prior-work + AI-assistance disclosure | §4 | `[CONFIRM]` brackets, then paste |
 | Public repo URL | `[CONFIRM PUBLIC URL]` | must resolve to this repo |
 | Demo video (≤2 min, §5 Variant B) | `[UPLOAD NEXUS CUT]` | mock cut = rehearsal only |
-| Nexus usage proof (private) | `[REDACTED DASHBOARD SCREENSHOT]` | models + build-window usage visible; key/billing redacted; ledger frame must match |
+| Nexus usage proof (private) | `[REDACTED DASHBOARD SCREENSHOT]` | models + build-window usage visible; key/billing redacted; ledger frame must match. **Pending owner card decision — see runbook §0/§8; mock cut is not proof** |
 | Coding-agent / Nexus model disclosure | `[STATE ACTUAL STACK]` | one consistent Nexus story |
 | Limitations | §6 | paste-ready |
