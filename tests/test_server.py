@@ -41,11 +41,14 @@ def test_server_http():
         else:
             raise AssertionError("server did not become healthy")
 
-        # Page shell: honest mock labeling before JS runs, engine-matched limit
+        # Page shell: no mode claimed before JS resolves /api/config (a static
+        # MOCK badge flashed on a Nexus-mode server until the fetch landed);
+        # the JS config mapping still labels mock once the mode is known.
         s, h, b = req("GET", "/")
         page = b.decode()
         assert s == 200 and "maxlength=4000" in page, page[:200]
-        assert "MOCK · OFFLINE DEMO" in page and "checking mode" not in page
+        assert 'id=mode>MODE · LOADING<' in page and "MOCK · OFFLINE DEMO" in page
+        assert "checking mode" not in page
         assert "<noscript>" in page
         assert "MOCK verdict" in page  # per-result mock banner in JS template
         assert 'rel=icon href="data:,"' in page  # no favicon 404 in judge devtools
