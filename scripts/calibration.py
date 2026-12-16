@@ -17,7 +17,11 @@ hash-seeded by (claim|model), so every expected class/final/counts below is
 reproduced exactly on every mock run, on any machine. In nexus mode the same
 expectations are the mock-derived baseline: deviations are the live
 measurement judges want to see, reported as DEVIATIONS, and fail the run
-only with --strict.
+only with --strict. One exception in every mode: a claim whose panel or
+adjudicator call failed/unparsed (engine error entry, parse_ok=false —
+e.g. an expired key turns every provider call into an uncertain fallback)
+is never a measurement. It is recorded as an error claim, excluded from
+the observed rates, and exits 1 regardless of --strict.
 
 Commands:
     python3 scripts/calibration.py                     # spawn mock server (default)
@@ -29,8 +33,10 @@ With --base-url the server's /api/config mode must agree with an explicit
 --mode, and a nexus-but-not-ready server exits 2 — same guards as
 scripts/rehearsal.py, whose HTTP/spawn helpers are reused here.
 Exit codes: 0 = all answered and (in mock, or with --strict) every claim
-matches its expectation; 1 = a claim errored, or a mismatch under strict
-semantics; 2 = setup error (no report emitted).
+matches its expectation; 1 = a claim errored (HTTP error, or any
+panel/adjudicator entry with error/unparsed output — always, in every
+mode), or a mismatch under strict semantics; 2 = setup error (no report
+emitted).
 """
 import argparse, json, os, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
@@ -138,10 +144,21 @@ def expected_rates(specs=CALIBRATION_CLAIMS):
 
 
 def build_record(spec, response):
-    """One expected-vs-observed record from a /api/verdict response dict."""
+    """One expected-vs-observed record from a /api/verdict response dict.
+
+    Failed calls are not measurements: engine._call turns a provider
+    rejection into an uncertain/verdict entry with parse_ok=false and an
+    "error" key, and the server still returns HTTP 200. Any such entry —
+    panel or fired adjudicator, same failed-entry definition as
+    scripts/nexus_smoke.py — makes the whole claim an error record
+    ("error" key, match=false), so compute_rates excludes it from the
+    observed denominators and main() exits 1 in every mode.
+    """
     claim, _, _, _ = spec
     exp = spec_expected(spec)
     panel = response.get("panel") or []
+    entries = list(panel) + ([response["escalation"]] if response.get("escalation") else [])
+    failed = [p for p in entries if not p.get("parse_ok") or "error" in p]
     counts = response.get("counts") or {}
     if sum(counts.get(v, 0) for v in VERDICTS) != 3 and len(panel) == 3:
         counts = {v: sum(1 for p in panel if p.get("verdict") == v) for v in VERDICTS}
@@ -149,12 +166,14 @@ def build_record(spec, response):
     observed_class = classify_counts(counts, escalated)
     final = response.get("final_verdict")
     match = (
-        observed_class == exp["expected_class"]
+        bool(entries)
+        and not failed
+        and observed_class == exp["expected_class"]
         and final == exp["expected_final"]
         and escalated == exp["expected_escalated"]
         and counts == exp["expected_counts"]
     )
-    return {
+    record = {
         "claim": response.get("claim", claim),
         **exp,
         "observed_class": observed_class,
@@ -177,8 +196,21 @@ def build_record(spec, response):
              "attempts": p.get("attempts"),
              "cost_usd_est": p.get("cost_usd_est"),
              "cost_is_estimated": True}
-            for p in list(panel) + ([response["escalation"]] if response.get("escalation") else [])],
+            for p in entries],
+        "failed_entries": [
+            {"model": p.get("model"), "verdict": p.get("verdict"),
+             "parse_ok": p.get("parse_ok"), "error": p.get("error")}
+            for p in failed],
     }
+    if failed or not entries:
+        if entries:
+            detail = "; ".join(
+                f"{p.get('model', '?')}={p.get('error') or 'unparsed reply'}" for p in failed)
+            detail = detail.replace("|", "/").replace("\n", " ").replace("\r", " ")[:240]
+            record["error"] = f"{len(failed)}/{len(entries)} calls failed (error/unparsed): {detail}"
+        else:
+            record["error"] = "no panel entries returned (error/unparsed)"
+    return record
 
 
 def compute_rates(records, specs=CALIBRATION_CLAIMS):
@@ -232,7 +264,8 @@ def format_report(records, config, base_url, started_iso, elapsed_s=None):
     ]
     for i, rec in enumerate(records, 1):
         if "error" in rec:
-            lines.append(f"| {i} | {rehearsal._claim_cell(rec['claim'], 56)} | {rec.get('expected_class', '?')} → {rec.get('expected_final', '?')} | ERROR: {rec['error']} | — | — | no |")
+            err = str(rec["error"]).replace("|", "/").replace("\n", " ").replace("\r", " ")
+            lines.append(f"| {i} | {rehearsal._claim_cell(rec['claim'], 56)} | {rec.get('expected_class', '?')} → {rec.get('expected_final', '?')} | ERROR: {err} | — | — | no |")
             continue
         c = rec.get("counts") or {}
         panel_counts = f"{c.get('supported', '?')}/{c.get('refuted', '?')}/{c.get('uncertain', '?')}"
@@ -261,7 +294,10 @@ def format_report(records, config, base_url, started_iso, elapsed_s=None):
                      "not a measured Nexus split rate. Any mismatch here is a mock-determinism regression.")
     elif mode_raw == "nexus":
         lines.append("Live deviations from these mock-derived expectations are measurements, not "
-                     "failures, unless --strict was passed. Never quote mock rates as Nexus behavior.")
+                     "failures, unless --strict was passed. Claims with failed/unparsed calls are "
+                     "errors (above): excluded from observed rates and exit 1 regardless of "
+                     "--strict — fix wiring/credentials and re-run. Never quote mock rates as "
+                     "Nexus behavior.")
     return "\n".join(lines) + "\n"
 
 
@@ -279,7 +315,12 @@ def run_claims(base_url):
             exp = spec_expected(spec)
             records.append({"claim": claim, **exp, "error": f"{type(e).__name__}: {e}", "match": False})
             continue
-        records.append(build_record(spec, r))
+        record = build_record(spec, r)
+        if "error" in record:
+            # Provider/parse failures inside a 200 response are claim
+            # errors, not live measurements (see build_record docstring).
+            failures += 1
+        records.append(record)
     return records, failures
 
 

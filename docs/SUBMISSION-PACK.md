@@ -205,7 +205,7 @@ python3 tests/test_calibration.py  # expected last line: ALL CALIBRATION TESTS P
 ```
 
 (13 engine test functions, 1 HTTP server test, 3 rehearsal tests,
-11 usage-proof tests, 6 calibration tests — run every file above.)
+11 usage-proof tests, 9 calibration tests — run every file above.)
 
 ### 7.2 CLI smoke (mock)
 
@@ -299,9 +299,12 @@ consensus 8/16 (0.50). Expected mock exit 0 with `Matches: 16/16`;
 any mock mismatch exits 1 (deterministic hash-seeded expectations — a
 mismatch is a regression, never relabel it). Against a live nexus server
 (`--mode nexus --base-url http://127.0.0.1:8090`) the same table is a
-deviation measurement and exits 0 unless `--strict` is passed; setup
-errors (mode mismatch / nexus-not-ready) exit 2 with no report, same
-guard as §7.4. Mock rates are hash-seeded panel patterns, **not**
+deviation measurement and exits 0 unless `--strict` is passed. Exception
+in every mode: claims with failed/unparsed panel or adjudicator calls
+(provider rejections the engine surfaces as uncertain error entries under
+HTTP 200 — e.g. an expired key) are error claims, excluded from the
+observed rates, and exit 1 regardless of `--strict`. Setup errors
+(mode mismatch / nexus-not-ready) exit 2 with no report, same guard as §7.4. Mock rates are hash-seeded panel patterns, **not**
 ground-truth labels and not a measured Nexus split rate. Variant A
 90-second timing proof (measured per-beat against these commands and the
 real UI): `docs/DEMO-PLAN.md` §"Variant A timing proof".
