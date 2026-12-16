@@ -1,40 +1,45 @@
 # Nexus activation runbook — usage proof, exact steps + evidence
 
-State at writing (15 Dec 2026, owner-provided): the Nexus Pass email has
-**arrived**, but the claim page requires a **card + auto-renew after the
-7 free days**. The owner's decision on those card terms is **pending**.
-**No claim, card, or key exists** yet — nothing in this repo or on this
-machine holds a Nexus credential, and mock mode remains the honest
-default. This runbook is ready for the moment a key exists; it invents
-no base URL, model id, price, or card term.
+State at writing (updated 16 Dec 2026, owner-provided): the Nexus Pass
+was **claimed by the owner himself on 16 Dec 2026** — the owner alone
+completed the claim page's **card + auto-renew after the 7 free days**
+step; no card details are recorded in this repo. The API key reaches
+the **parent only via a secure card** — no agent receives, holds, or
+types a key. Nothing in this repo holds a Nexus credential, and mock
+mode remains the honest default until the parent wires the key from
+the dashboard and §4 smoke passes. This runbook invents no base URL,
+model id, price, or card term: those come only from the dashboard /
+redemption docs the parent reads at §2.
 
 Executable aids (all stdlib, key value never printed):
 
 | Aid | Command | Proves |
 |-----|---------|--------|
 | Preflight | `python3 app/cli.py --config` | wiring booleans + missing-var names only |
-| Smoke | `python3 scripts/nexus_smoke.py` | one live panel claim; exit 2 clean with no/invalid key wiring, exit 1 if panel/adjudicator calls fail, exit 0 only on a parsed nexus panel (+ adjudicator when fired); stdout one JSON doc with `smoke: OK/FAILED` |
+| Smoke | `python3 scripts/nexus_smoke.py` | one live panel claim; exit 2 clean with no/invalid key wiring (stdout is the preflight JSON doc — `missing_nexus_vars`, no `smoke` field, no traceback, key never printed), exit 1 if panel/adjudicator calls fail, exit 0 only on a parsed nexus panel (+ adjudicator when fired); on exit 0/1 stdout is one JSON doc with `smoke: OK/FAILED` |
 | Ledger export | `python3 app/cli.py --ledger` | flat per-call rows from local history: `routed_model` (model id from the API response, `not_returned` when absent), latency, tokens, attempts, `cost_usd_est` with `cost_is_estimated: true` |
 | Rehearsal | `python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | live splits table + per-claim `ledger_rows`; exits 2 before any claim if the server is nexus-but-not-ready |
 | Calibration | `python3 scripts/calibration.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | 16-claim expected-vs-observed report: split/escalation/consensus rates vs mock baseline (expected split 0.50, escalation 0.25); live deviations are measurements unless `--strict`; mock run is a hard 16/16 gate (see `docs/CALIBRATION-CLAIMS.md`) |
 
-## 0. Decision gate — STOP before any card step (owner only)
+## 0. Decision gate — DONE by the owner (16 Dec 2026); agents never touch card steps
 
-- [ ] Owner reads the exact claim terms on the claim page: card hold
+- [x] Owner read the exact claim terms on the claim page: card hold
   amount (if any), what auto-renews, the price after day 7, and the
   cancel-by date/time. Screenshot/save the terms page (private, never
   committed).
-- [ ] Owner explicitly approves **or declines** card + auto-renew.
-  Agents never enter card details, never accept auto-renew, and never
-  type a key into chat, git, or this repo.
-- [ ] Record the decision + date here (update this file with date and
-  the cancel-by date only — no card data, no key, no billing info):
-  - Decision: `[PENDING — do not claim until filled]`
-  - If approved: free period ends / cancel-by: `[FILL AT CLAIM TIME]`
-- [ ] If declined or still pending at submit time: go to §7 (mock-only
-  contingency). Do not claim "Nexus usage" that does not exist.
+- [x] Owner explicitly approved card + auto-renew and **claimed the
+  pass himself on 16 Dec 2026**. Agents never enter card details, never
+  accept auto-renew, and never type a key into chat, git, or this repo;
+  the key reaches the parent only via a secure card.
+- [ ] Parent records the cancel-by date here (date only — no card data,
+  no key, no billing info):
+  - Decision: claimed by the owner himself on 16 Dec 2026
+  - Free period ends / cancel-by: `[FILL AT CLAIM TIME — parent only]`
+- [ ] If the key is not wired, or smoke does not pass, by record/submit
+  time: go to §7 (mock-only contingency). Do not claim "Nexus usage"
+  that does not exist — a claimed pass is not yet proven usage.
 
-## 1. Redeem (only after §0 approval)
+## 1. Redeem — done by the owner (16 Dec 2026); parent picks up at §2
 
 1. Open the claim link from the Nexus Pass email; redeem with the exact
    email used at registration (see `docs/NEXUS-INTEGRATION.md`).
@@ -49,7 +54,9 @@ Executable aids (all stdlib, key value never printed):
 cp .env.example .env && chmod 600 .env   # .env is gitignored; never commit it
 # Fill REAL values locally from the Nexus dashboard / redemption docs:
 #   ENGINE_MODE=nexus
-#   NEXUS_BASE_URL=<exact Nexus OpenAI-compatible base from dashboard>
+#   NEXUS_BASE_URL=<exact Nexus OpenAI-compatible base from dashboard,
+#     WITHOUT a trailing /chat/completions — code appends it exactly once;
+#     a pasted full endpoint (.../chat/completions) is de-duplicated>
 #   NEXUS_API_KEY=<key — local .env only, never printed by any script>
 #   NEXUS_MODELS=<exactly 3 distinct open-weight panel ids, comma-separated>
 #   NEXUS_ESCALATION_MODEL=<reasoning model id>
@@ -140,15 +147,15 @@ Both variants keep the same 90-second beats in
 
 | Situation | Cut | Honest labeling |
 |-----------|-----|-----------------|
-| §0 approved, §4 smoke exit 0 (§6 gates met) | **Variant B — Nexus live** | `NEXUS · LIVE` badge visible; claim typed live on camera; ledger frame matches dashboard proof |
-| §0 declined/pending, or no working key by record time | **Variant A — mock-only** | `MOCK · OFFLINE DEMO` badge + per-result MOCK banner visible throughout; submission text states plainly that no live Nexus usage is claimed |
-| §0 approved but smoke exit 1 / rehearsal does not split | Fix and re-run §4–§6; if unresolved by deadline, fall back to Variant A with the same disclosure | Never submit Variant A footage captioned as Nexus, and never quote mock splits as a measured split rate |
+| §2 wired by parent (§0 claimed 16 Dec), §4 smoke exit 0 (§6 gates met) | **Variant B — Nexus live** | `NEXUS · LIVE` badge visible; claim typed live on camera; ledger frame matches dashboard proof |
+| Key not yet wired (§2–§3 incomplete), or no working key by record time | **Variant A — mock-only** | `MOCK · OFFLINE DEMO` badge + per-result MOCK banner visible throughout; submission text states plainly that no live Nexus usage is claimed (the owner claiming the pass on 16 Dec is not itself usage proof) |
+| §4 smoke exit 1 / rehearsal does not split after wiring | Fix and re-run §4–§6; if unresolved by deadline, fall back to Variant A with the same disclosure | Never submit Variant A footage captioned as Nexus, and never quote mock splits as a measured split rate |
 
-Eligibility honesty: if the rules require real Nexus usage proof and
-§0 stays pending/declined, a mock-only submission may be ineligible or
-score as no-Nexus-usage. That is the owner's call to make explicitly
-(claim with card terms, submit disclosed-mock, or withdraw) — this repo
-must not paper over it.
+Eligibility honesty: if the rules require real Nexus usage proof, a
+mock-only submission may be ineligible or score as no-Nexus-usage even
+though the pass was claimed on 16 Dec — claimed ≠ used. Usage proof is
+the §4 smoke exit 0 + §5 ledger + §8 dashboard evidence; until the
+parent produces it, this repo must not paper over the gap.
 
 ## 8. Evidence pack for judges (private HackerSquad upload)
 
@@ -190,4 +197,5 @@ Capture privately; upload only what the form asks for, redacted:
 | `routed_model: "not_returned"` | API omitted the model field; recorded honestly — dashboard screenshot is then the model proof |
 | Tokens `null` / totals `—` | API returned no usable `usage`; never fabricated |
 | Rehearsal exit 2 on nexus server | Server not `ready_for_nexus`; fix §2–§3, no table is emitted |
-| Claim page asks for card/auto-renew | §0 gate — stop, owner decision, nothing claimed by agents |
+| Claim page asks for card/auto-renew | Owner-only step (§0, claimed 16 Dec) — agents never enter card details or accept auto-renew; parent continues at §2 with the dashboard values |
+| Smoke 404s on every row with a `.../chat/completions` path in the error | Base URL pasted as the full endpoint — code now de-duplicates the suffix, but the clean fix is the bare base (`.../v1`) per §2 |

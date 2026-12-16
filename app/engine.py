@@ -193,6 +193,11 @@ def _mock_call(model, claim):
 
 def _nexus_call(model, claim, extra=""):
     base = os.environ["NEXUS_BASE_URL"].strip().rstrip("/")
+    # Accept a dashboard value pasted either as the OpenAI-compatible base
+    # (.../v1) or as the full endpoint (.../v1/chat/completions): strip any
+    # trailing endpoint suffix so the append below never doubles it (404).
+    while base.endswith("/chat/completions"):
+        base = base[: -len("/chat/completions")].rstrip("/")
     key = os.environ["NEXUS_API_KEY"].strip()
     timeout = _timeout_s()
     t0 = time.time()

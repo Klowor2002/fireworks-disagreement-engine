@@ -131,6 +131,59 @@ def test_nexus_stub_ledger_rows_routed_from_response():
         srv.server_close()
 
 
+def test_nexus_base_url_full_endpoint_not_doubled():
+    # Regression: a dashboard URL pasted as the full endpoint
+    # (.../v1/chat/completions) was suffixed again, POSTing to
+    # .../chat/completions/chat/completions (404 on every panel call).
+    # The base form (.../v1) and trailing-slash forms must keep working.
+    import json as _json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen_paths = []
+
+    class Stub(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            seen_paths.append(self.path)
+            _json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0))
+            if self.path != "/v1/chat/completions":
+                b = _json.dumps({"error": "not found"}).encode()
+                self.send_response(404)
+            else:
+                b = _json.dumps({"model": "routed-m1",
+                                   "usage": {"prompt_tokens": 11, "completion_tokens": 7},
+                                   "choices": [{"message": {"content": _json.dumps(
+                                       {"verdict": "supported", "confidence": 0.8,
+                                        "evidence": "ok", "source_hint": "x"})}}]}).encode()
+                self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    hist = os.path.join(tempfile.mkdtemp(), "h.jsonl")
+    try:
+        for suffix in ("/v1", "/v1/", "/v1/chat/completions", "/v1/chat/completions/"):
+            seen_paths.clear()
+            env = {"ENGINE_HISTORY": hist, "ENGINE_MODE": "nexus",
+                   "NEXUS_BASE_URL": f"http://127.0.0.1:{port}{suffix}",
+                   "NEXUS_API_KEY": _SENTINEL, "NEXUS_TIMEOUT_S": "5",
+                   "NEXUS_MODELS": "m1,m2,m3", "NEXUS_ESCALATION_MODEL": "esc"}
+            with mock.patch.dict(os.environ, env, clear=True):
+                r = engine.run_panel("base url probe", mode="nexus")
+            assert seen_paths and all(p == "/v1/chat/completions" for p in seen_paths), \
+                (suffix, seen_paths)
+            assert all(p["parse_ok"] for p in r["panel"]), (suffix, r["panel"])
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_smoke_no_key_fails_cleanly():
     # Key present but base URL missing: exit 2, names only, sentinel absent.
     p = _run_smoke({"ENGINE_MODE": "nexus", "NEXUS_API_KEY": _SENTINEL})
@@ -271,6 +324,15 @@ def test_runbook_present_and_gated():
                    "--ledger", "Variant A", "Variant B",
                    "cost_is_estimated", "never"):
         assert needle in doc, needle
+    # Regression (16 Dec): the owner claimed the pass himself on 16 Dec;
+    # the runbook must not regress to the stale pre-claim state that
+    # told the parent the card decision was still pending / no claim
+    # existed, which contradicts the owner's own claim step.
+    assert "claimed by the owner himself on 16 Dec 2026" in doc
+    assert "secure card" in doc
+    for stale in ("Decision: `[PENDING — do not claim until filled]`",
+                  "**No claim, card, or key exists** yet"):
+        assert stale not in doc, stale
 
 
 if __name__ == "__main__":
@@ -278,6 +340,7 @@ if __name__ == "__main__":
     test_ledger_rows_helper_labels_estimate()
     test_cli_ledger_export()
     test_nexus_stub_ledger_rows_routed_from_response()
+    test_nexus_base_url_full_endpoint_not_doubled()
     test_smoke_no_key_fails_cleanly()
     test_smoke_refuses_mock()
     test_smoke_stub_success_single_json()

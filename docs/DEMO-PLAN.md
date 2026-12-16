@@ -31,6 +31,12 @@ Measured on CPython 3.12.3 on a Linux x86_64 machine against the actual
 commands/UI (server timings are localhost; re-run the commands to reproduce
 on the recording machine). Mock verdicts are deterministic; latencies vary
 by machine load but the orders of magnitude below are the claim.
+Re-verified 16 Dec 2026 (same machine class, mock): startup-to-health
+56ms; warm `GET /` 0–1ms ×3 (22,737 bytes); `POST /api/verdict` Eiffel
+168ms ×3 (panel 78/82/53ms, escalation 84ms, cost $0.000208); CLI
+0.21–0.24s ×3; browser (Playwright-core + system Chromium) cold first
+load 3.80s, chip→textarea 90ms, click→render 232ms, mock badge/banner/
+dissent all present.
 
 | Beat (budget) | Actual command / event | Measured | Verdict vs budget |
 |---|---|---|---|
@@ -59,11 +65,12 @@ Variant B (runbook §4/§6); if a live POST threatens the beats, hold on the
 loading state honestly or pick another claim — never fake live timing.
 
 ## Rehearsal gates
-- [ ] Nexus Pass claimed only after the owner's explicit card/auto-renew
-      decision (email arrived; decision pending — agents take NO card
-      step; PAY RULE + `docs/NEXUS-ACTIVATION-RUNBOOK.md` §0). If
-      declined/pending: Variant A mock-only contingency with honest
-      no-Nexus-usage disclosure (submission-pack §5)
+- [x] Nexus Pass claimed by the owner himself on 16 Dec 2026 (owner
+      card/auto-renew step only — agents take NO card step and hold no
+      key; PAY RULE + `docs/NEXUS-ACTIVATION-RUNBOOK.md` §0). Until the
+      parent wires the key (via secure card) and smoke passes: Variant A
+      mock-only contingency with honest no-Nexus-usage disclosure
+      (submission-pack §5) — claimed is not yet proven usage
 - [ ] Real model ids + pricing wired; ledger cost = dashboard-consistent
 - [ ] 3 rehearsal claims: one clear-supported, one clear-refuted, one split
 - [ ] Calibration gate: `python3 scripts/calibration.py` mock 16/16 with

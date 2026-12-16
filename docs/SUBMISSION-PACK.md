@@ -3,11 +3,13 @@
 Copy-ready submission text for the Fireworks Ultra-fast Buildathon (Indie
 track; submit close 21 Dec 14:59 WIB via HackerSquad). Blocks marked
 **PASTE** go into the submission form as-is. Anything in `[BRACKETS]` must
-be filled from verified facts at submit time — the Nexus Pass email has
-**arrived** (owner-confirmed 15 Dec) but claiming it requires a card +
-auto-renew after 7 free days and the owner's decision is **pending**
-(**no claim/card/key exists**), so Nexus base URL, model ids and pricing
-below remain explicit placeholders, never invented values (activation:
+be filled from verified facts at submit time — the Nexus Pass email
+**arrived** (owner-confirmed 15 Dec) and the owner **claimed the pass
+himself on 16 Dec 2026** (card + auto-renew after 7 free days, owner
+step only; the key reaches the parent via a secure card — no agent
+holds it), so Nexus base URL, model ids and pricing below remain
+explicit placeholders until the parent wires the dashboard values,
+never invented values (activation:
 `docs/NEXUS-ACTIVATION-RUNBOOK.md`). Mock-mode results are labeled mock
 everywhere they appear; the
 sample harness table in §8 is a mock rehearsal, not a measured Nexus
@@ -108,8 +110,8 @@ the same 90-second beats; only the backend and the claims differ.
 ### Variant A — mock rehearsal / mock-only contingency (record now)
 
 Purpose: timing, framing and UI-flow practice at $0 with no key — and,
-while the owner's card/auto-renew decision is pending (or if declined),
-the only honest cut that can be submitted. **Never submit this cut as
+until the parent wires the claimed pass (claimed by the owner himself
+on 16 Dec) and smoke passes, the only honest cut that can be submitted. **Never submit this cut as
 Nexus proof** — the on-screen `MOCK · OFFLINE DEMO` badge and per-result
 "MOCK verdict" banner are visible throughout, by design. A Variant A
 submission must state plainly that no live Nexus usage is claimed; if
@@ -130,10 +132,11 @@ papered over.
 
 Preconditions (all must hold; see `docs/NEXUS-INTEGRATION.md` checklist
 and `docs/NEXUS-ACTIVATION-RUNBOOK.md` §0–§6):
-owner card/auto-renew decision recorded and pass claimed with the
-registered email (the claim page requires a card + auto-renew after 7
-free days — **no card hold accepted without the owner's explicit
-decision**); `scripts/nexus_smoke.py` exits 0; real base URL + 3
+pass claimed by the owner himself on 16 Dec 2026 with the
+registered email (the claim page required a card + auto-renew after 7
+free days — owner step only, no details recorded here; **agents never
+accept a card hold**); parent has wired the key received via secure
+card; `scripts/nexus_smoke.py` exits 0; real base URL + 3
 open-weight panel ids + reasoning id wired via environment (never
 committed); `cli.py --config` reports `ready_for_nexus: true`; demo
 claim observed to split in at least 2 of 3 live rehearsal runs
@@ -174,9 +177,9 @@ Nexus dashboard proof screenshot.
 >   offline. Its splits/consensus prove flow shape only — never a
 >   measured split rate. The §8 mock table splits 9 of 10 claims by
 >   construction and must not be quoted as Nexus behavior.
-> - Nexus specifics are unverified until the owner claims the pass
->   (email arrived; card + auto-renew decision pending) and the
->   dashboard/docs confirm them: base URL, model ids, per-call pricing,
+> - Nexus specifics are unverified until the parent wires the claimed
+>   pass (claimed by the owner himself 16 Dec; key via secure card to
+>   the parent only) and the dashboard/docs confirm them: base URL, model ids, per-call pricing,
 >   `usage`/`routed_model` shapes, rate limits, card-hold terms. The
 >   general Fireworks inference API is not assumed to equal Nexus.
 > - Claims are 1..4000 chars of plain UTF-8 text. English and Indonesian
@@ -205,7 +208,7 @@ python3 tests/test_calibration.py  # expected last line: ALL CALIBRATION TESTS P
 ```
 
 (13 engine test functions, 1 HTTP server test, 3 rehearsal tests,
-11 usage-proof tests, 6 calibration tests — run every file above.)
+12 usage-proof tests, 6 calibration tests — run every file above.)
 
 ### 7.2 CLI smoke (mock)
 
@@ -306,7 +309,7 @@ ground-truth labels and not a measured Nexus split rate. Variant A
 90-second timing proof (measured per-beat against these commands and the
 real UI): `docs/DEMO-PLAN.md` §"Variant A timing proof".
 
-### 7.5 Nexus variant (only after the owner claims the pass — runbook §0)
+### 7.5 Nexus variant (parent wires the owner-claimed pass — runbook §0–§2)
 
 ```bash
 cp .env.example .env && chmod 600 .env   # fill REAL values locally; never commit .env
@@ -329,8 +332,9 @@ Full activation steps + judge evidence checklist:
 a table when `--mode` disagrees with the server's `/api/config` mode or
 when a nexus server is not `ready_for_nexus`, so a mock/unwired server
 can never produce a silently mislabeled "Nexus" table. PAY RULE: the
-claim page requires a card + auto-renew after 7 free days — stop until
-the owner explicitly decides (runbook §0; see `docs/NEXUS-INTEGRATION.md`).
+claim page required a card + auto-renew after 7 free days — owner step
+only, done by the owner himself on 16 Dec 2026; agents never touch
+card/billing and hold no key (runbook §0; see `docs/NEXUS-INTEGRATION.md`).
 
 ### 7.6 Troubleshooting
 
@@ -388,6 +392,6 @@ submission notes — do not fake a split.
 | Prior-work + AI-assistance disclosure | §4 | `[CONFIRM]` brackets, then paste |
 | Public repo URL | `[CONFIRM PUBLIC URL]` | must resolve to this repo |
 | Demo video (≤2 min, §5 Variant B) | `[UPLOAD NEXUS CUT]` | mock cut = rehearsal only |
-| Nexus usage proof (private) | `[REDACTED DASHBOARD SCREENSHOT]` | models + build-window usage visible; key/billing redacted; ledger frame must match. **Pending owner card decision — see runbook §0/§8; mock cut is not proof** |
+| Nexus usage proof (private) | `[REDACTED DASHBOARD SCREENSHOT]` | models + build-window usage visible; key/billing redacted; ledger frame must match. **Pass claimed by owner 16 Dec — proof still requires parent §4 smoke + §8 screenshot; mock cut is not proof** |
 | Coding-agent / Nexus model disclosure | `[STATE ACTUAL STACK]` | one consistent Nexus story |
 | Limitations | §6 | paste-ready |

@@ -1,14 +1,18 @@
 # Nexus integration route — Disagreement Engine
 
-## Update 15 Dec 2026 (owner): pass email arrived, card decision pending
-- The Nexus Pass email has arrived. The claim page requires a **card +
-  auto-renew after the 7 free days**; the owner's decision on those
-  terms is **pending**. **No claim, card, or key exists** — the PAY
-  RULE gate below still stops any agent from proceeding. Exact
+## Update 16 Dec 2026 (owner): pass claimed by the owner himself
+- The Nexus Pass email arrived 15 Dec; the owner **claimed the pass
+  himself on 16 Dec 2026**, completing the claim page's **card +
+  auto-renew after the 7 free days** step himself (no card details are
+  recorded in this repo). The API key reaches the parent only via a
+  secure card — no agent receives or holds a key, and the PAY RULE
+  below still stops any agent from touching card/billing steps. Exact
   activation steps, the one-command smoke (`scripts/nexus_smoke.py`),
   the per-call ledger export (`app/cli.py --ledger`), judge evidence,
   and the mock-only demo contingency live in
-  `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Mock mode remains the default.
+  `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Mock mode remains the default
+  until the parent wires the dashboard values and smoke passes (§0
+  claimed by the owner — but claimed is not yet proven usage).
 
 ## Approval (verified 2026-12-12 22:10 WIB, Gmail demboklowor17@gmail.com)
 - APPROVED: "Your Fireworks Ultra-fast Buildathon registration is approved!"
@@ -34,15 +38,17 @@
   (`set -a; . ./.env; set +a`) or export the vars. Key never committed/logged;
   `/api/config` + `cli.py --config` show wiring booleans, model names,
   `missing_nexus_vars` and `config_problems` — never the key value.
-- `_nexus_call` posts `{base}/chat/completions` (fresh request per attempt,
+- `_nexus_call` posts `{base}/chat/completions` (a pasted full endpoint
+  ending `/chat/completions` is de-duplicated so the suffix is never
+  doubled; fresh request per attempt,
   `NEXUS_TIMEOUT_S` per attempt), retries 429/503 up to 3 attempts with
   backoff (1.5s, 3s), records usage tokens + `routed_model` (model field returned by
   the API; `not_returned` when absent) per call into the ledger, plus the
   attempt count. Tokens/cost are `null` (shown "—") when the API returns no
   usable `usage`, never a fabricated 0 — that ledger + history.jsonl is the
   demo-side evidence matching the private Nexus usage-proof screenshot.
-- ⚠️ UNVERIFIED until the pass is claimed (email arrived 15 Dec; card
-  decision pending) and dashboard/redemption docs confirm: exact Nexus base URL,
+- ⚠️ UNVERIFIED until the parent wires the claimed pass (claimed by the
+  owner 16 Dec) and dashboard/redemption docs confirm: exact Nexus base URL,
   model ids available under Nexus Auto open-weights-only, per-call pricing
   (ledger cost stays marked estimated), and whether redemption asks for a
   card hold / auto-renew. General Fireworks inference API
@@ -52,13 +58,13 @@
   Nexus dashboard first.
 - ⛔ PAY RULE gate at redemption: if a card hold, paid plan, or auto-renew
   is required to claim the 7 free days, STOP — that is Rendi's explicit
-  decision, never assumed. No card step has been taken.
+  decision, never assumed. (Done: the owner claimed the pass himself on
+  16 Dec 2026; agents take no card/billing step and hold no key.)
 
 ## Dec 14 wiring checklist (agent)
 1. Read coupon email (Gmail demboklowor17@gmail.com); redeem with same
-   email — only after the owner's explicit card/auto-renew decision
-   (runbook §0; email arrived 15 Dec, decision pending).
-2. Card/auto-renew check → PAY RULE stop if present.
+   email — done by the owner himself (runbook §0; claimed 16 Dec 2026).
+2. Card/auto-renew check → PAY RULE stop for agents if present (owner step).
 3. From Nexus dashboard/docs: base URL, 3 open-weight model ids +
    1 reasoning escalation id, pricing → fill .env from .env.example
    (0600, uncommitted; placeholders only in the committed example), source

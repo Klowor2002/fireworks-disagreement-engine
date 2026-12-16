@@ -56,11 +56,14 @@ NEXUS_ESCALATION_MODEL="<reasoning-model>" python3 app/server.py
 Copy `.env.example` to `.env` (0600, gitignored) as a checklist and source it
 (`set -a; . ./.env; set +a`) — the server does not auto-load `.env`, the vars
 must be in the process environment. `NEXUS_TIMEOUT_S` (optional, default 60,
-range 1–120) bounds each Nexus call attempt. **Still to verify after the
-owner claims the pass** (Nexus Pass email arrived; claim requires a card +
-auto-renew after 7 free days and the owner's decision is pending — see
-Status box and `docs/NEXUS-ACTIVATION-RUNBOOK.md`): exact Nexus base URL,
-open-weight model ids, and whether usage/pricing is returned per call.
+range 1–120) bounds each Nexus call attempt. **Still to verify by the
+parent once the key is wired** (the owner claimed the Nexus Pass himself
+on 16 Dec 2026; the key reaches the parent only via a secure card — no
+agent holds it — see Status box and `docs/NEXUS-ACTIVATION-RUNBOOK.md`):
+exact Nexus base URL, open-weight model ids, and whether usage/pricing
+is returned per call. `NEXUS_BASE_URL` is the OpenAI-compatible base
+(without a trailing `/chat/completions`; a pasted full endpoint is also
+accepted and de-duplicated — the code appends `/chat/completions` once).
 Until verified, ledger cost stays an explicit estimate and `routed_model`
 shows `not_returned` when the API omits it.
 
@@ -72,15 +75,15 @@ shows `not_returned` when the API omits it.
   build week; disclose substantial prior work), the submission repo is
   created fresh in build week and this scaffold is disclosed as prior
   prep, with the Nexus integration + product built 14–19 Dec.
-- Application submitted 11 Dec, **APPROVED 12 Dec 06:47 WIB** (email verified). The Nexus Pass email **arrived** (owner-confirmed 15 Dec); the claim page requires a **card + auto-renew after 7 free days**, so claiming is gated on the owner's explicit decision (pending) — activation steps and judge evidence are in `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Nexus base URL, model ids and pricing stay unverified placeholders until the claimed dashboard confirms them; signup must use demboklowor17@gmail.com. See docs/NEXUS-INTEGRATION.md.
-- **No claim, payment, or card step taken** — no Nexus key exists in this repo; mock mode remains the flawless, honestly labeled default.
+- Application submitted 11 Dec, **APPROVED 12 Dec 06:47 WIB** (email verified). The Nexus Pass email **arrived** (owner-confirmed 15 Dec) and the owner **claimed the pass himself on 16 Dec 2026** (card/auto-renew terms accepted by the owner only; no card details are recorded in this repo). The API key reaches the parent only via a secure card — no agent receives or holds a key. Activation steps and judge evidence are in `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Nexus base URL, model ids and pricing stay unverified placeholders until the parent wires the dashboard values and the §4 smoke passes; signup must use demboklowor17@gmail.com. See docs/NEXUS-INTEGRATION.md.
+- **No Nexus key exists in this repo and no live Nexus usage is claimed by agents** — mock mode remains the flawless, honestly labeled default until the parent wires the key and the smoke passes.
 - Costs in the ledger are **estimates** until Nexus pricing is wired from
   the dashboard; the UI says so.
 - AI assistance disclosed per rules (built with an AI coding assistant).
 
 **Judge runbook + submission pack:** `docs/SUBMISSION-PACK.md` (cold-clone
 steps with expected outputs, 90-second demo scripts, honest limitations).
-**Nexus activation (card-gated, owner decision pending):**
+**Nexus activation (pass claimed by owner 16 Dec; parent wires the key via secure card):**
 `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Rehearsal harness: `scripts/rehearsal.py`;
 one-command live proof: `scripts/nexus_smoke.py`.
 
