@@ -190,7 +190,7 @@ python3 tests/test_server.py       # expected last line: ALL SERVER TESTS PASS
 python3 tests/test_rehearsal.py    # expected last line: ALL REHEARSAL TESTS PASS
 ```
 
-(13 engine test functions, 1 HTTP server test, 3 rehearsal tests.)
+(13 engine test functions, 1 HTTP server test, 6 rehearsal tests.)
 
 ### 7.2 CLI smoke (mock)
 
@@ -261,8 +261,8 @@ python3 scripts/rehearsal.py --mode mock
 Spawns its own mock server on a free port (temp history file; repo
 `history.jsonl` untouched), POSTs the fixed 10-claim set from
 `docs/REHEARSAL-CLAIMS.md`, prints the splits table and exits 0 when all
-10 answered. Expected summary in mock (deterministic):
-`10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5`.
+10 answered cleanly. Expected summary in mock (deterministic):
+`10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5 · claims with failed calls: 0`.
 Full sample output: §8. `--json PATH` writes full per-claim records;
 `--out PATH` also saves the human report.
 
@@ -283,7 +283,14 @@ python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090
 
 The harness refuses (exit 2) to emit a table when `--mode` disagrees
 with the server's `/api/config` mode, so a mock server can never produce
-a silently mislabeled "Nexus" table. PAY RULE: if redemption requires a
+a silently mislabeled "Nexus" table. It also flags degraded claims: the
+engine returns a failed panel/adjudicator call as HTTP 200 uncertain
+verdicts, so the harness marks any claim with a failed/unparseable call
+`†`, excludes it from consensus counts, preserves per-call diagnostics
+in `--json`, and exits 1 — a dead Nexus (401/503) cannot masquerade as
+a successful rehearsal. Per-claim timeout defaults to 750s in Nexus
+mode (covers panel + adjudicator phases at max `NEXUS_TIMEOUT_S=120`
+with 429/503 retries; `--timeout` overrides), 30s in mock. PAY RULE: if redemption requires a
 card hold, paid plan or auto-renew, stop — that is the builder's
 explicit decision (see `docs/NEXUS-INTEGRATION.md`).
 
@@ -324,7 +331,7 @@ only, not Nexus measurements:**
 | 9 | Sharks do not get cancer. | supported | 0.67 | 2/0/1 | model-a:uncertain | no |
 | 10 | Kopi membuat tubuh dehidrasi lebih banyak daripada cairan yang … | uncertain | 0.33 | 1/1/1 | model-b:refuted; model-c:uncertain | yes |
 
-Summary: 10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5
+Summary: 10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5 · claims with failed calls: 0
 Mock splits are hash-seeded rehearsal shape, not a measured Nexus split rate. Re-run unchanged with `--mode nexus` after coupon wiring.
 ```
 

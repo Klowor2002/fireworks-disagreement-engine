@@ -16,8 +16,14 @@ Re-run unchanged against live Nexus after the coupon wiring lands, e.g.:
 
 With --base-url the harness reuses an already-running server; if its
 /api/config mode disagrees with an explicit --mode it exits 2 instead of
-emitting a mislabeled table. --json PATH writes full per-claim records.
-Exit codes: 0 all claims answered, 1 at least one claim failed, 2 setup error.
+emitting a mislabeled table. --json PATH writes full per-claim records
+including per-call parse/error diagnostics. A claim whose panel or
+adjudicator calls failed still returns HTTP 200 from the engine (degraded
+uncertain verdicts); the harness flags it (†), never counts it as
+answered consensus, and exits 1 — so a dead Nexus (e.g. 401/503) can
+never masquerade as a successful rehearsal.
+Exit codes: 0 all claims answered cleanly, 1 at least one claim failed
+or degraded, 2 setup error.
 """
 import argparse, json, os, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from datetime import datetime, timezone
@@ -39,7 +45,14 @@ CLAIMS = [
 ]
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-_REQUEST_TIMEOUT_S = 130  # per claim; above max NEXUS_TIMEOUT_S (120) + margin
+# Per-claim request budget. A Nexus claim runs two sequential phases (the
+# parallel panel, then the adjudicator on conflict); each engine call allows
+# NEXUS_TIMEOUT_S (max 120) per attempt and up to 3 attempts on 429/503 with
+# 1.5s+3s backoff. The worst legal claim is therefore about
+# 2 * (3*120 + 4.5) ~= 729s, so the Nexus default is 750s; --timeout
+# overrides. Mock answers in <1s, so 30s is ample there.
+MOCK_REQUEST_TIMEOUT_S = 30
+NEXUS_REQUEST_TIMEOUT_S = 750
 
 
 def _http(method, url, payload=None, timeout=10):
@@ -70,18 +83,43 @@ def _claim_cell(claim, limit=64):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def run_claims(base_url):
+def _call_record(p):
+    """Project one panel/adjudicator entry, keeping failure diagnostics."""
+    rec = {"model": p.get("model"), "verdict": p.get("verdict"),
+           "confidence": p.get("confidence"), "parse_ok": p.get("parse_ok"),
+           "routed_model": p.get("routed_model")}
+    if p.get("error"):
+        rec["error"] = p.get("error")
+    return rec
+
+
+def _failed_calls(panel, escalation):
+    entries = list(panel) + ([escalation] if escalation else [])
+    return [{"model": p.get("model"), "verdict": p.get("verdict"),
+             "parse_ok": p.get("parse_ok"), "error": p.get("error")}
+            for p in entries if p.get("parse_ok") is False or p.get("error")]
+
+
+def run_claims(base_url, timeout):
     """POST every fixed claim; returns (records, failures). Never raises on
-    a single bad claim — the row records the error and the run continues."""
+    a single bad claim — the row records the error and the run continues.
+    `failures` counts claims that were not answered cleanly: HTTP errors
+    plus claims where any panel/adjudicator call failed or was unparseable
+    (the engine still returns such claims as HTTP 200 degraded verdicts)."""
     records, failures = [], 0
     for claim in CLAIMS:
         try:
             r = _http("POST", base_url + "/api/verdict", {"claim": claim},
-                      timeout=_REQUEST_TIMEOUT_S)
+                      timeout=timeout)
         except Exception as e:
             failures += 1
             records.append({"claim": claim, "error": f"{type(e).__name__}: {e}"})
             continue
+        panel = [_call_record(p) for p in r.get("panel") or []]
+        escalation = _call_record(r["escalation"]) if isinstance(r.get("escalation"), dict) else None
+        failed = _failed_calls(panel, escalation)
+        if failed:
+            failures += 1
         records.append({
             "claim": r.get("claim", claim),
             "mode": r.get("mode"),
@@ -91,8 +129,10 @@ def run_claims(base_url):
             "counts": r.get("counts"),
             "dissent": r.get("dissent") or [],
             "escalated": bool(r.get("escalated")),
-            "panel": [{"model": p.get("model"), "verdict": p.get("verdict"),
-                       "confidence": p.get("confidence")} for p in r.get("panel") or []],
+            "panel": panel,
+            "escalation": escalation,
+            "call_failed": bool(failed),
+            "failed_calls": failed,
             "ledger": {"calls": (r.get("ledger") or {}).get("calls"),
                        "total_latency_ms": (r.get("ledger") or {}).get("total_latency_ms"),
                        "cost_usd_est": (r.get("ledger") or {}).get("cost_usd_est")},
@@ -122,18 +162,25 @@ def format_report(records, config, base_url, started_iso):
             continue
         c = rec.get("counts") or {}
         panel_counts = f"{c.get('supported', '?')}/{c.get('refuted', '?')}/{c.get('uncertain', '?')}"
+        verdict = f"{rec.get('verdict')}†" if rec.get("call_failed") else f"{rec.get('verdict')}"
         lines.append(
-            f"| {i} | {_claim_cell(rec['claim'])} | {rec.get('verdict')} "
+            f"| {i} | {_claim_cell(rec['claim'])} | {verdict} "
             f"| {rec.get('agreement')} | {panel_counts} | {dissent_text(rec.get('dissent'))} "
             f"| {'yes' if rec.get('escalated') else 'no'} |")
     ok = [r for r in records if "error" not in r]
-    consensus = sum(1 for r in ok if r.get("agreement") == 1.0)
-    escalations = sum(1 for r in ok if r.get("escalated"))
+    clean = [r for r in ok if not r.get("call_failed")]
+    consensus = sum(1 for r in clean if r.get("agreement") == 1.0)
+    escalations = sum(1 for r in clean if r.get("escalated"))
+    degraded = sum(1 for r in ok if r.get("call_failed"))
     lines += [
         "",
         f"Summary: {len(ok)}/{len(records)} answered · consensus (agreement 1.0): {consensus}"
-        f" · splits (agreement < 1.0): {len(ok) - consensus} · escalations: {escalations}",
+        f" · splits (agreement < 1.0): {len(clean) - consensus} · escalations: {escalations}"
+        f" · claims with failed calls: {degraded}",
     ]
+    if degraded:
+        lines.append("† At least one model call failed or returned unparseable output "
+                     "(see --json diagnostics) — degraded result, NOT counted as answered consensus.")
     if mode_raw == "mock":
         lines.append("Mock splits are hash-seeded rehearsal shape, not a measured Nexus "
                      "split rate. Re-run unchanged with `--mode nexus` after coupon wiring.")
@@ -160,11 +207,16 @@ def main(argv=None):
     ap.add_argument("--base-url", default=None,
                     help="reuse an already-running server instead of spawning one")
     ap.add_argument("--port", type=int, default=None, help="port for the spawned server")
+    ap.add_argument("--timeout", type=int, default=None,
+                    help="per-claim request budget seconds (default: 750 nexus / 30 mock; "
+                         "must cover panel + adjudicator phases and 429/503 retries)")
     ap.add_argument("--history", default=None,
                     help="ENGINE_HISTORY path for the spawned server (default: temp file)")
     ap.add_argument("--out", default=None, help="also write the human report to this path")
     ap.add_argument("--json", dest="json_out", default=None, help="write full per-claim records as JSON")
     a = ap.parse_args(argv)
+    if a.timeout is not None and a.timeout <= 0:
+        ap.error("--timeout must be a positive number of seconds")
 
     repo_app = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
     started_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -208,7 +260,10 @@ def main(argv=None):
                 print(f"error: spawned server reports mode {config.get('mode')!r}, expected {mode!r}",
                       file=sys.stderr)
                 return 2
-        records, failures = run_claims(base_url)
+        effective_mode = a.mode or config.get("mode")
+        timeout = a.timeout if a.timeout is not None else (
+            NEXUS_REQUEST_TIMEOUT_S if effective_mode == "nexus" else MOCK_REQUEST_TIMEOUT_S)
+        records, failures = run_claims(base_url, timeout)
     finally:
         if proc is not None:
             proc.terminate()
