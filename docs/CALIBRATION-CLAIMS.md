@@ -64,8 +64,12 @@ python3 scripts/calibration.py --mode nexus --base-url http://127.0.0.1:8090
 ```
 
 Exit codes: `0` all answered and (mock, or `--strict`) every claim matches;
-`1` a claim errored or a strict mismatch; `2` setup error (mode mismatch or
-nexus-not-ready — no report emitted, same guard as `scripts/rehearsal.py`).
+`1` a claim errored — HTTP error, or any panel/adjudicator entry with
+error/unparsed output (e.g. an expired key: every call fails into an
+uncertain fallback yet the server returns 200; those claims are errors,
+excluded from observed rates, exit 1 in every mode, never measurements) —
+or a strict mismatch; `2` setup error (mode mismatch or nexus-not-ready —
+no report emitted, same guard as `scripts/rehearsal.py`).
 
 Verified mock result (15 Dec 2026, CPython 3.12.3):
 `Matches: 16/16 · split 8/16 (0.50) · escalation 4/16 (0.25) · consensus 8/16 (0.50)`,

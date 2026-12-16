@@ -207,8 +207,8 @@ python3 tests/test_usage_proof.py  # expected last line: ALL USAGE-PROOF TESTS P
 python3 tests/test_calibration.py  # expected last line: ALL CALIBRATION TESTS PASS
 ```
 
-(13 engine test functions, 1 HTTP server test, 3 rehearsal tests,
-12 usage-proof tests, 6 calibration tests — run every file above.)
+(13 engine test functions, 1 HTTP server test, 6 rehearsal tests,
+12 usage-proof tests, 9 calibration tests — run every file above.)
 
 ### 7.2 CLI smoke (mock)
 
@@ -279,13 +279,13 @@ python3 scripts/rehearsal.py --mode mock
 Spawns its own mock server on a free port (temp history file; repo
 `history.jsonl` untouched), POSTs the fixed 10-claim set from
 `docs/REHEARSAL-CLAIMS.md`, prints the splits table and exits 0 when all
-10 answered. Expected summary in mock (deterministic):
-`10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5`.
+10 answered cleanly. Expected summary in mock (deterministic):
+`10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5 · claims with failed calls: 0`.
 Full sample output: §8. `--json PATH` writes full per-claim records
 (including per-call `ledger_rows`: routed model from the API response,
-latency, tokens, labeled cost estimate); `--out PATH` also saves the
-human report. Per-call export from any local history:
-`python3 app/cli.py --ledger`.
+latency, tokens, labeled cost estimate; and per-call parse/error
+diagnostics); `--out PATH` also saves the human report. Per-call export
+from any local history: `python3 app/cli.py --ledger`.
 
 ### 7.4b Calibration claim set (mock gate + live deviation report)
 
@@ -302,9 +302,12 @@ consensus 8/16 (0.50). Expected mock exit 0 with `Matches: 16/16`;
 any mock mismatch exits 1 (deterministic hash-seeded expectations — a
 mismatch is a regression, never relabel it). Against a live nexus server
 (`--mode nexus --base-url http://127.0.0.1:8090`) the same table is a
-deviation measurement and exits 0 unless `--strict` is passed; setup
-errors (mode mismatch / nexus-not-ready) exit 2 with no report, same
-guard as §7.4. Mock rates are hash-seeded panel patterns, **not**
+deviation measurement and exits 0 unless `--strict` is passed. Exception
+in every mode: claims with failed/unparsed panel or adjudicator calls
+(provider rejections the engine surfaces as uncertain error entries under
+HTTP 200 — e.g. an expired key) are error claims, excluded from the
+observed rates, and exit 1 regardless of `--strict`. Setup errors
+(mode mismatch / nexus-not-ready) exit 2 with no report, same guard as §7.4. Mock rates are hash-seeded panel patterns, **not**
 ground-truth labels and not a measured Nexus split rate. Variant A
 90-second timing proof (measured per-beat against these commands and the
 real UI): `docs/DEMO-PLAN.md` §"Variant A timing proof".
@@ -327,14 +330,22 @@ python3 app/server.py                     # badge becomes NEXUS · LIVE only whe
 python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090
 ```
 
-Full activation steps + judge evidence checklist:
-`docs/NEXUS-ACTIVATION-RUNBOOK.md`. The harness refuses (exit 2) to emit
-a table when `--mode` disagrees with the server's `/api/config` mode or
-when a nexus server is not `ready_for_nexus`, so a mock/unwired server
-can never produce a silently mislabeled "Nexus" table. PAY RULE: the
-claim page required a card + auto-renew after 7 free days — owner step
-only, done by the owner himself on 16 Dec 2026; agents never touch
-card/billing and hold no key (runbook §0; see `docs/NEXUS-INTEGRATION.md`).
+The harness refuses (exit 2) to emit a table when `--mode` disagrees
+with the server's `/api/config` mode or when a nexus server is not
+`ready_for_nexus`, so a mock/unwired server can never produce a
+silently mislabeled "Nexus" table. It also flags degraded claims: the
+engine returns a failed panel/adjudicator call as HTTP 200 uncertain
+verdicts, so the harness marks any claim with a failed/unparseable call
+`†`, excludes it from consensus counts, preserves per-call diagnostics
+in `--json`, and exits 1 — a dead Nexus (401/503) cannot masquerade as
+a successful rehearsal. Per-claim timeout defaults to 750s in Nexus
+mode (covers panel + adjudicator phases at max `NEXUS_TIMEOUT_S=120`
+with 429/503 retries; `--timeout` overrides), 30s in mock. Full
+activation steps + judge evidence checklist:
+`docs/NEXUS-ACTIVATION-RUNBOOK.md`. PAY RULE: the claim page required
+a card + auto-renew after 7 free days — owner step only, done by the
+owner himself on 16 Dec 2026; agents never touch card/billing and hold
+no key (runbook §0; see `docs/NEXUS-INTEGRATION.md`).
 
 ### 7.6 Troubleshooting
 
@@ -373,7 +384,7 @@ only, not Nexus measurements:**
 | 9 | Sharks do not get cancer. | supported | 0.67 | 2/0/1 | model-a:uncertain | no |
 | 10 | Kopi membuat tubuh dehidrasi lebih banyak daripada cairan yang … | uncertain | 0.33 | 1/1/1 | model-b:refuted; model-c:uncertain | yes |
 
-Summary: 10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5
+Summary: 10/10 answered · consensus (agreement 1.0): 1 · splits (agreement < 1.0): 9 · escalations: 5 · claims with failed calls: 0
 Mock splits are hash-seeded rehearsal shape, not a measured Nexus split rate. Re-run unchanged with `--mode nexus` after coupon wiring.
 ```
 

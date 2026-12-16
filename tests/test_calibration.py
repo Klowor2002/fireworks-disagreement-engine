@@ -4,7 +4,7 @@ Run standalone:  python3 tests/test_calibration.py
 Also collectable by pytest. The end-to-end tests spawn a real local mock
 server on an ephemeral port; no external network, no real key.
 """
-import contextlib, importlib.util, io, json, os, subprocess, sys, tempfile
+import contextlib, importlib.util, io, json, os, subprocess, sys, tempfile, threading
 from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -51,11 +51,12 @@ def test_classify_counts_classes():
 
 
 def _fake_response(verdicts, final, escalated):
-    panel = [{"model": f"model-{x}", "verdict": v, "confidence": 0.8,
+    panel = [{"model": f"model-{x}", "verdict": v, "confidence": 0.8, "parse_ok": True,
               "routed_model": f"model-{x}", "mode": "mock", "latency_ms": 1,
               "tokens_in": 1, "tokens_out": 1, "attempts": 1, "cost_usd_est": 0.0}
              for x, v in zip("abc", verdicts)]
     escalation = {"model": "model-reasoning", "verdict": final, "confidence": 0.62,
+                  "parse_ok": True,
                   "routed_model": "model-reasoning", "mode": "mock", "latency_ms": 1,
                   "tokens_in": 1, "tokens_out": 1, "attempts": 1,
                   "cost_usd_est": 0.0} if escalated else None
@@ -89,6 +90,116 @@ def test_build_record_and_report_rates():
     assert "Split rate (agreement < 1.0) | 2/2 (1.00) | 8/16 (0.50)" in out
     assert "Escalation rate | 2/2 (1.00) | 4/16 (0.25)" in out
     assert "escalated 1/1" in out and "split 0/1" in out
+
+
+def _failed_entry(model, error="HTTPError 401 Unauthorized"):
+    # engine._call's failure shape: uncertain fallback, parse_ok=false,
+    # error string, null tokens/cost (server still returns HTTP 200).
+    return {"model": model, "routed_model": "not_returned", "verdict": "uncertain",
+            "confidence": 0.0, "parse_ok": False, "error": error,
+            "mode": "nexus", "latency_ms": 1, "tokens_in": None, "tokens_out": None,
+            "attempts": 1, "cost_usd_est": None}
+
+
+def test_build_record_all_provider_failures_are_errors():
+    # Regression (review round 1): with an expired key every provider call
+    # fails, engine substitutes uncertain fallbacks, agreement reads 1.0 —
+    # the old code counted 16/16 "answered" at 100% consensus and exited 0
+    # in non-strict live mode with zero usable verdicts.
+    spec = next(s for s in calibration.CALIBRATION_CLAIMS if s[1] == "supported")
+    panel = [_failed_entry(f"model-{x}") for x in "abc"]
+    rec = calibration.build_record(spec, {
+        "claim": spec[0], "mode": "nexus", "final_verdict": "uncertain",
+        "agreement": 1.0, "escalated": False, "panel": panel, "escalation": None})
+    assert "error" in rec and "3/3 calls failed" in rec["error"], rec
+    assert rec["match"] is False
+    assert [e["model"] for e in rec["failed_entries"]] == ["model-a", "model-b", "model-c"]
+    rates = calibration.compute_rates([rec])
+    assert rates["answered"] == 0
+    assert rates["consensus_observed"] == (0, 0) and rates["matches"] == 0
+
+
+def test_build_record_partial_failure_and_broken_escalation_are_errors():
+    # A single failed entry contaminates the claim even when the surviving
+    # counts/final would coincidentally match the expectation (the failed
+    # call's uncertain fallback masquerades as a genuine uncertain vote).
+    split_spec = next(s for s in calibration.CALIBRATION_CLAIMS if s[1] == "split"
+                      and s[2] == "supported")
+    ok = _fake_response(["supported", "supported", "uncertain"], "supported", False)
+    ok["panel"][2] = _failed_entry("model-c")
+    rec = calibration.build_record(split_spec, ok)
+    assert "error" in rec and "1/3 calls failed" in rec["error"], rec
+    assert rec["match"] is False
+    # Broken adjudicator with a fully parsed panel is likewise an error.
+    esc_spec = next(s for s in calibration.CALIBRATION_CLAIMS if s[1] == "escalated")
+    resp = _fake_response(["supported", "supported", "refuted"], "supported", True)
+    resp["escalation"] = _failed_entry("model-reasoning", "HTTPError 500")
+    rec2 = calibration.build_record(esc_spec, resp)
+    assert "error" in rec2 and "1/4 calls failed" in rec2["error"], rec2
+    assert rec2["match"] is False
+
+
+def test_end_to_end_expired_key_exits_1():
+    # Full-stack regression: localhost Nexus stub rejects every call (401),
+    # real app/server.py in nexus mode, calibration via --base-url WITHOUT
+    # --strict. Old behavior: exit 0, 16/16 answered. Required: exit 1,
+    # every claim an error record, zero answered in the rates.
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Stub401(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0)
+            b = b"unauthorized"
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+    stub = ThreadingHTTPServer(("127.0.0.1", 0), Stub401)
+    stub_port = stub.server_address[1]
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    port = calibration.rehearsal._free_port()
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("NEXUS_") and k not in ("ENGINE_MODE", "PORT", "ENGINE_HISTORY")}
+    env.update({"ENGINE_MODE": "nexus", "PORT": str(port),
+                "NEXUS_BASE_URL": f"http://127.0.0.1:{stub_port}/v1",
+                "NEXUS_API_KEY": "expired-key-sentinel", "NEXUS_TIMEOUT_S": "5",
+                "NEXUS_MODELS": "m1,m2,m3", "NEXUS_ESCALATION_MODEL": "esc",
+                "ENGINE_HISTORY": os.path.join(tempfile.mkdtemp(), "h.jsonl")})
+    proc = subprocess.Popen([sys.executable, "server.py"],
+                            cwd=os.path.join(ROOT, "app"), env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        calibration.rehearsal._wait_for_health(base, proc)
+        with tempfile.TemporaryDirectory() as td:
+            json_out = os.path.join(td, "calibration.json")
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                rc = calibration.main(["--base-url", base, "--json", json_out])
+            assert rc == 1, (rc, out_buf.getvalue())
+            assert "expired-key-sentinel" not in out_buf.getvalue()
+            assert "3/3 calls failed" in out_buf.getvalue()
+            with open(json_out, encoding="utf-8") as f:
+                records = json.load(f)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+        stub.shutdown()
+        stub.server_close()
+    assert len(records) == 16
+    assert all("error" in r and r["match"] is False for r in records)
+    assert "expired-key-sentinel" not in json.dumps(records)
+    rates = calibration.compute_rates(records)
+    assert rates["answered"] == 0 and rates["matches"] == 0
 
 
 def test_end_to_end_mock_matches_all_expectations():
@@ -161,6 +272,9 @@ if __name__ == "__main__":
     test_set_shape_consistency_and_doc_sync()
     test_classify_counts_classes()
     test_build_record_and_report_rates()
+    test_build_record_all_provider_failures_are_errors()
+    test_build_record_partial_failure_and_broken_escalation_are_errors()
+    test_end_to_end_expired_key_exits_1()
     test_end_to_end_mock_matches_all_expectations()
     test_nexus_not_ready_exits_2()
     test_base_url_mode_mismatch_exits_2()
