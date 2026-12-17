@@ -98,12 +98,20 @@ def test_server_http():
         c.putheader("Content-Length", "abc"); c.endheaders()
         r = c.getresponse(); assert r.status == 400, r.status; r.read(); c.close()
 
-        # Negative Content-Length used to hang the handler thread (regression)
+        # Negative Content-Length used to hang the handler thread (regression).
+        # Host must be a loopback name: a foreign Host is refused with 403 by
+        # the DNS-rebinding gate before the request is parsed (see
+        # tests/test_server_robustness.py).
+        sk = socket.create_connection(("127.0.0.1", port), timeout=5); sk.settimeout(5)
+        sk.sendall(b"POST /api/verdict HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                   b"Content-Length: -1\r\n\r\n")
+        data = sk.recv(4096); sk.close()
+        assert data.startswith(b"HTTP/") and b" 400 " in data.split(b"\r\n")[0], data[:120]
         sk = socket.create_connection(("127.0.0.1", port), timeout=5); sk.settimeout(5)
         sk.sendall(b"POST /api/verdict HTTP/1.0\r\nHost: x\r\nContent-Type: application/json\r\n"
                    b"Content-Length: -1\r\n\r\n")
         data = sk.recv(4096); sk.close()
-        assert data.startswith(b"HTTP/") and b" 400 " in data.split(b"\r\n")[0], data[:120]
+        assert data.startswith(b"HTTP/") and b" 403 " in data.split(b"\r\n")[0], data[:120]
 
         # Methods / routes
         assert req("PUT", "/api/verdict", j({"claim": "x"}), {"Content-Type": "application/json"})[0] == 404
