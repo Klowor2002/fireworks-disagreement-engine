@@ -1,8 +1,17 @@
 # HackerSquad form fields — copy-paste pack (Disagreement Engine)
 
 Paste-ready field drafts for the HackerSquad submission form (form opens
-18 Dec; submit close **21 Dec 14:59 WIB**; demo video due **19 Dec**;
-full judge runbook: `docs/SUBMISSION-PACK.md`). Each **PASTE** block goes
+18 Dec; **working submit deadline 21 Dec 11:59 WIB** — the earlier of the two
+published times, see README "Deadline conflict"; record the demo video by
+**19 Dec**; full judge runbook: `docs/SUBMISSION-PACK.md`).
+
+**Not covered by this pack (verified against the published guide, 17 Dec):**
+the form asks for **one project description of up to 180 characters** (Field 2
+below is 211 chars — trim it, see `docs/SUBMISSION-PACK.md` §1), **two
+redacted Nexus screenshots per builder** (Analytics → Usage, then Savings),
+a **human speaker** on camera (AI voiceovers make the entry ineligible), and
+the "My favorite feature about Fireworks Nexus is…" line from real use. None
+of those is produced by this repo. Each **PASTE** block goes
 into its form field as-is. Replace only the items in `[BRACKETS]` /
 `[PLACEHOLDER …]` — those must be filled from verified facts by the
 owner/parent at submit time. Nothing bracketed here is real yet; in
@@ -86,16 +95,28 @@ only — never quote mock splits, rates or costs as Nexus behaviour.
 > base URL, model ids and pricing remain explicit placeholders — never
 > invented values.
 >
+> **Dissent, stated precisely.** The on-screen dissent list is every panel
+> member **off the verdict of record**. When the adjudicator sides with the
+> panel majority that is the panel minority; when it overrules the majority,
+> the two overruled majority members are what gets marked `dissenting`, and
+> the card says so. A 1-1-1 panel is reported as *no majority*, not as a
+> majority/minority split.
+>
 > **Limitations.** Evidence is model-provided, not retrieved (no
 > browsing; returned URLs are stripped). Confidence is uncalibrated and
-> not comparable across models — shown per model and as a range, never
-> averaged into a fake accuracy. The adjudicator sees panel verdicts, so
+> not comparable across models: per-model confidences and the panel range
+> are always shown, and the verdict card's headline number is the mean of
+> the majority-side panel confidences when no escalation fired (the
+> adjudicator's own confidence when it did) — labelled on the card, and
+> never presented as accuracy. The adjudicator sees panel verdicts, so
 > majority anchoring is a known risk; preserved dissent mitigates but
 > does not cure it. Costs are estimates until Nexus dashboard pricing is
 > wired. Mock splits (including the fixed 10-claim rehearsal table and
 > 16-claim calibration set) prove flow shape by construction only —
-> never a measured Nexus split rate. Local single-process stdlib server
-> on 127.0.0.1; no accounts, no hosted deployment in this repo.
+> never a measured Nexus split rate; in mock the ledger's routed-model
+> column echoes the requested id and the UI footer says nothing is routed.
+> Local single-process stdlib server on 127.0.0.1; no accounts, no hosted
+> deployment in this repo.
 >
 > **Try it (mock, offline, no installs):** `python3 app/server.py`, then
 > open `http://127.0.0.1:8090` and submit a claim — or run
@@ -119,7 +140,8 @@ only — never quote mock splits, rates or costs as Nexus behaviour.
 > proof, clean exit 2 with no key); 42 offline tests across 5 files
 > (`tests/test_engine.py` 13, `tests/test_server.py` 1,
 > `tests/test_rehearsal.py` 7, `tests/test_usage_proof.py` 12,
-> `tests/test_calibration.py` 9 — run every file, all pass offline);
+> `tests/test_calibration.py` 9 — run every file, all pass offline; there is
+> no CI in this repo, so those five commands are the verification);
 > append-only local `history.jsonl` (gitignored); Fireworks Nexus
 > (OpenAI-compatible base) in live mode. English + Indonesian claims,
 > 1–4000 chars plain UTF-8.
@@ -144,7 +166,9 @@ sentences alone):**
 > the app pins explicit ids by design (reproducible independent panel —
 > no `auto` picking and no closed models in the runtime panel), and
 > records the routed model exactly as returned by the API
-> (`not_returned` when absent) plus tokens from `usage` (`null`/“—”
+> (`not_returned` when absent; `routed_model_source` says whether the API
+> reported it, and in mock the column merely echoes the requested id)
+> plus tokens from `usage` (`null`/“—”
 > when absent, never a fabricated 0) in the on-screen ledger and
 > `python3 app/cli.py --ledger` export, so the video ledger frame can be
 > reconciled against the private dashboard usage proof. The Nexus Pass
@@ -161,7 +185,7 @@ sentences alone):**
 
 | Mode | What runs | Badge / labelling | Usage claim |
 |------|-----------|-------------------|-------------|
-| Mock (default cold clone) | Hash-seeded deterministic verdicts, offline, $0, no key, no network | `MOCK · OFFLINE DEMO` in UI + per-result MOCK banner + `"mode":"mock"` in API/CLI JSON | **None.** Flow-shape rehearsal only; never Nexus proof |
+| Mock (default cold clone) | Hash-seeded deterministic verdicts, offline, $0, no key, no network | `MOCK · OFFLINE DEMO` in UI + per-result MOCK banner + `"mode":"mock"` in API/CLI JSON + ledger `routed_model_source: "request"` (footer says nothing is routed) | **None.** Flow-shape rehearsal only; never Nexus proof |
 | Nexus live (after parent wiring) | 3 open-weight panel calls + conditional reasoning adjudicator via `{NEXUS_BASE_URL}/chat/completions`; 429/503 retries; `NEXUS_TIMEOUT_S` per attempt | `NEXUS · LIVE` only when `ready_for_nexus: true`; ledger shows routed model / tokens / estimated cost | Claimed **only** after smoke exit 0 + dashboard screenshot reconciles (Field 10) |
 
 ## Field 7 — Demo steps (90 seconds; record Variant B live cut)
@@ -270,6 +294,14 @@ submitting; see `docs/SUBMISSION-PACK.md` §4):**
 ## Fill-before-submit checklist (18–21 Dec)
 
 - [ ] Form open 18 Dec: paste Fields 1–8; confirm Field 11 brackets.
+- [ ] Field 2 one-liner is **211 chars** — trim to ≤180 before pasting
+      (`docs/SUBMISSION-PACK.md` §1 has a 179-char variant).
+- [ ] Upload **two** redacted Nexus screenshots (Analytics → Usage, then
+      Savings) per builder, plus the short note linking Nexus activity to
+      this project; a human speaks on camera (no AI voiceover); record the
+      "My favorite feature…" line from real use.
+- [ ] Submit by **21 Dec 11:59 WIB** (earlier published deadline); confirm
+      the form's own clock when it opens.
 - [ ] Record Variant B by 19 Dec (Field 7 preconditions all hold;
       smoke exit 0 first). Measure the file; paste real URL in Field 9.
 - [ ] Parent: wire dashboard base URL + 3 panel ids + escalation id +

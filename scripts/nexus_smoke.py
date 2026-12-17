@@ -98,6 +98,10 @@ def main(argv=None):
         "final_confidence": result["final_confidence"],
         "agreement": result["agreement"],
         "escalated": result["escalated"],
+        "has_majority": result.get("has_majority"),
+        "majority_verdict": result.get("majority_verdict"),
+        "dissent_from_final": result.get("dissent_from_final") or [],
+        "final_confidence_basis": result.get("final_confidence_basis"),
         "ledger": {
             "calls": result["ledger"]["calls"],
             "total_latency_ms": result["ledger"]["total_latency_ms"],

@@ -138,11 +138,19 @@ def _extract_obj(text):
 def parse_verdict(text):
     text = _as_text(text)
     d = _extract_obj(text)
-    if d is None:
-        msg = "invalid JSON from model" if "{" in text else "unparseable model output"
+    raw_v = d.get("verdict") if isinstance(d, dict) else None
+    if not isinstance(raw_v, str) or not raw_v.strip():
+        # A JSON object without a usable verdict string is NOT a parsed
+        # verdict. It must never count as "parsed" in the UI, the smoke or
+        # the harnesses: a router/shape change would otherwise read as a
+        # clean all-uncertain consensus with "3 of 3 parsed".
+        if d is None:
+            msg = "invalid JSON from model" if "{" in text else "unparseable model output"
+        else:
+            msg = "model reply had no usable verdict field"
         return {"verdict": "uncertain", "confidence": 0.0, "parse_ok": False,
                 "evidence": msg, "source_hint": ""}
-    v = str(d.get("verdict", "uncertain")).strip().lower()
+    v = raw_v.strip().lower()
     if v not in VERDICTS:
         v = "uncertain"
     raw_c = d.get("confidence", 0)
@@ -185,7 +193,8 @@ def _mock_call(model, claim):
     v = VERDICTS[h % 3]
     time.sleep(0.05 + (h % 40) / 1000)
     tin, tout = max(20, len(claim) // 4), 60
-    return {"model": model, "routed_model": model, "verdict": v, "confidence": round(0.55 + (h % 40) / 100, 2),
+    return {"model": model, "routed_model": model, "routed_model_source": "request",
+            "verdict": v, "confidence": round(0.55 + (h % 40) / 100, 2),
             "parse_ok": True, "evidence": f"[mock] {model} reads the claim as {v}; replace with Nexus output.",
             "source_hint": "mock", "latency_ms": int((time.time() - t0) * 1000),
             "tokens_in": tin, "tokens_out": tout, "attempts": 1,
@@ -227,6 +236,7 @@ def _nexus_call(model, claim, extra=""):
         raise ValueError("Nexus response was not a JSON object")
     # Nexus may report the actually-routed model; keep it for usage proof.
     routed_model = str(d.get("model") or "not_returned")[:200]
+    routed_model_source = "api_response" if d.get("model") else "not_returned"
     latency = int((time.time() - t0) * 1000)
     usage = d.get("usage") if isinstance(d.get("usage"), dict) else {}
     tin, tout = _safe_token(usage.get("prompt_tokens")), _safe_token(usage.get("completion_tokens"))
@@ -241,7 +251,8 @@ def _nexus_call(model, claim, extra=""):
     if content is None:
         raise ValueError("Nexus response missing choices[0].message.content")
     out = parse_verdict(content)
-    out.update({"model": model, "routed_model": routed_model, "latency_ms": latency,
+    out.update({"model": model, "routed_model": routed_model,
+                "routed_model_source": routed_model_source, "latency_ms": latency,
                 "tokens_in": tin, "tokens_out": tout, "attempts": attempts_used,
                 "cost_usd_est": estimate_cost(model, tin, tout),
                 "mode": "nexus"})
@@ -254,7 +265,8 @@ def _call(model, claim, mode, extra=""):
     except Exception as e:  # one model dying must not kill the panel
         # No usable usage returned: tokens/cost stay null (shown "-"), never a
         # fabricated 0 that would silently total as free (see ledger contract).
-        return {"model": model, "routed_model": "not_returned", "verdict": "uncertain", "confidence": 0.0,
+        return {"model": model, "routed_model": "not_returned",
+                "routed_model_source": "not_returned", "verdict": "uncertain", "confidence": 0.0,
                 "evidence": f"call failed: {type(e).__name__}", "source_hint": "",
                 "parse_ok": False, "attempts": getattr(e, "_attempts", 1),
                 "latency_ms": int((time.time() - t0) * 1000), "tokens_in": None, "tokens_out": None,
@@ -345,6 +357,7 @@ def ledger_rows(result):
         rows.append({
             "model": p.get("model"),
             "routed_model": p.get("routed_model") or "not_returned",
+            "routed_model_source": p.get("routed_model_source") or "unknown",
             "mode": p.get("mode", result.get("mode")),
             "verdict": p.get("verdict"),
             "latency_ms": p.get("latency_ms"),
@@ -374,6 +387,7 @@ def ledger_rows_from_history(rows):
                 "final_verdict": r.get("final_verdict"),
                 "model": p.get("model"),
                 "routed_model": p.get("routed_model") or "not_returned",
+                "routed_model_source": p.get("routed_model_source") or "unknown",
                 "latency_ms": p.get("latency_ms"),
                 "tokens_in": p.get("tokens_in"),
                 "tokens_out": p.get("tokens_out"),
@@ -426,6 +440,9 @@ def run_panel(claim, mode=None):
         panel = list(ex.map(lambda m: _call(m, claim, mode), models))
     counts = {v: sum(1 for p in panel if p["verdict"] == v) for v in VERDICTS}
     top = max(counts, key=counts.get)
+    # A 1-1-1 panel has no majority: `top` is only a dict-order tie-break, so
+    # it must never be reported as a majority verdict.
+    has_majority = list(counts.values()).count(counts[top]) == 1
     agreement = counts[top] / len(panel) if panel else 0
     dissent = [p for p in panel if p["verdict"] != top]
     escalation = None
@@ -441,9 +458,13 @@ def run_panel(claim, mode=None):
         if mode == "mock":  # mock adjudicator sides with a unique majority; on a 1-1-1 tie keep its own hash verdict
             escalation["confidence"] = 0.62
             escalation["evidence"] = "[mock] escalation weighs panel evidence; dissent kept below."
-            if list(counts.values()).count(counts[top]) == 1:
+            if has_majority:
                 escalation["verdict"] = top
         final, confidence = escalation["verdict"], escalation["confidence"]
+    # Dissent that matters on screen is measured against the VERDICT OF
+    # RECORD, not the panel majority: when the adjudicator overrules the
+    # majority, the overruled majority members are the dissenters.
+    dissent_from_final = [p for p in panel if p["verdict"] != final]
     ledger = panel + ([escalation] if escalation else [])
     def _sum_or_none(key):
         return None if any(p.get(key) is None for p in ledger) else sum(p[key] for p in ledger)
@@ -457,7 +478,11 @@ def run_panel(claim, mode=None):
         "evidence_label": "model-provided, not retrieved",
         "escalated": bool(escalation), "escalation": escalation,
         "final_verdict": final, "final_confidence": confidence,
+        "final_confidence_basis": "adjudicator" if escalation else "panel_majority_mean",
+        "has_majority": has_majority,
+        "majority_verdict": top if has_majority else None,
         "dissent": dissent,
+        "dissent_from_final": dissent_from_final,
         "ledger": {"calls": len(ledger),
                    "total_latency_ms": int((time.time() - t0) * 1000),
                    "sum_call_latency_ms": sum(p["latency_ms"] for p in ledger),
@@ -465,8 +490,10 @@ def run_panel(claim, mode=None):
                    "tokens_out": _sum_or_none("tokens_out"),
                    "cost_usd_est": None if total_cost is None else round(total_cost, 6),
                    "cost_is_estimated": True,
-                   "per_model": [{k: p[k] for k in
-                       ("model", "routed_model", "latency_ms", "tokens_in", "tokens_out", "cost_usd_est", "attempts")}
+                   "per_model": [dict({k: p[k] for k in
+                       ("model", "routed_model", "latency_ms",
+                        "tokens_in", "tokens_out", "cost_usd_est", "attempts")},
+                       routed_model_source=p.get("routed_model_source", "unknown"))
                        for p in ledger]},
     }
     append_history(result)

@@ -17,7 +17,7 @@ Executable aids (all stdlib, key value never printed):
 |-----|---------|--------|
 | Preflight | `python3 app/cli.py --config` | wiring booleans + missing-var names only |
 | Smoke | `python3 scripts/nexus_smoke.py` | one live panel claim; exit 2 clean with no/invalid key wiring (stdout is the preflight JSON doc — `missing_nexus_vars`, no `smoke` field, no traceback, key never printed), exit 1 if panel/adjudicator calls fail, exit 0 only on a parsed nexus panel (+ adjudicator when fired); on exit 0/1 stdout is one JSON doc with `smoke: OK/FAILED` |
-| Ledger export | `python3 app/cli.py --ledger` | flat per-call rows from local history: `routed_model` (model id from the API response, `not_returned` when absent), latency, tokens, attempts, `cost_usd_est` with `cost_is_estimated: true` |
+| Ledger export | `python3 app/cli.py --ledger` | flat per-call rows from local history: `routed_model` (model id from the API response, `not_returned` when absent) and `routed_model_source` (`api_response` / `request` in mock / `not_returned`), latency, tokens, attempts, `cost_usd_est` with `cost_is_estimated: true` |
 | Rehearsal | `python3 scripts/rehearsal.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | live splits table + per-claim `ledger_rows`; exits 2 before any claim if the server is nexus-but-not-ready |
 | Calibration | `python3 scripts/calibration.py --mode nexus --base-url http://127.0.0.1:8090 --json <path>` | 16-claim expected-vs-observed report: split/escalation/consensus rates vs mock baseline (expected split 0.50, escalation 0.25); live deviations are measurements unless `--strict`; mock run is a hard 16/16 gate (see `docs/CALIBRATION-CLAIMS.md`) |
 
@@ -113,10 +113,15 @@ python3 app/cli.py --history   # optional: raw run rows behind the export
 ```
 
 Each row: `ts`, `claim`, `mode`, `final_verdict`, requested `model`,
-`routed_model` (from the API response), `latency_ms`, `tokens_in`,
+`routed_model` (from the API response), `routed_model_source`
+(`api_response` live, `request` in mock, `not_returned`, or `unknown` for
+history rows written before this field existed), `latency_ms`, `tokens_in`,
 `tokens_out`, `attempts`, `cost_usd_est`, `cost_is_estimated`. History
 rows written before routed-model capture existed export
 `routed_model: "not_returned"` — honest, not backfilled.
+
+**Do not file a mock ledger as usage proof:** mock rows carry
+`routed_model_source: "request"`, i.e. the id was echoed, not routed.
 
 ## 6. Live rehearsal + demo claim selection
 
@@ -165,9 +170,12 @@ Capture privately; upload only what the form asks for, redacted:
       (script guarantees it; still visually confirm before upload).
 - [ ] Ledger export (§5) covering the demo recording window.
 - [ ] Live rehearsal `--json` + splits table (§6) with date/models.
-- [ ] Dashboard screenshot: panel/escalation model ids + usage in the
-      build window covering the smoke/demo timestamps, token/cost
-      totals. Redact: API key, card digits, billing details, email.
+- [ ] Dashboard screenshots — the published guide asks each builder for
+      **two**: **Analytics → Usage** (panel/escalation model ids + usage in
+      the build window covering the smoke/demo timestamps, token/cost
+      totals) and **Savings** (estimated savings). Redact: API key, card
+      digits, billing details, email. Plus the short note linking each
+      builder's Nexus activity to this project.
 - [ ] Cross-check before submitting: every `routed_model` in the video
       ledger frame appears in the dashboard screenshot; smoke
       timestamp falls inside the dashboard usage window; ledger token
@@ -181,6 +189,11 @@ Capture privately; upload only what the form asks for, redacted:
 - [ ] Owner cancels auto-renew before the date recorded in §0 if the
       free period is not being continued (owner action in the billing
       portal; agents do not touch billing).
+- [ ] Owner decides whether to redact the registration email / GitHub
+      account named in `README.md` and `docs/NEXUS-INTEGRATION.md` (rules
+      §12: keep personal information out of public links). Redacting the
+      working tree does not rewrite history — decide before the final
+      submission commit.
 - [ ] Unset secrets in shared shells (`unset NEXUS_API_KEY` etc.);
       keep the local `.env` at 0600 or delete it after the submit.
 - [ ] `git status` clean except intended files; `.env`/`history.jsonl`
