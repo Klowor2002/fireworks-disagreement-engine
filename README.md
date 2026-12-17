@@ -42,6 +42,7 @@ python3 scripts/calibration.py --mode mock # 16-claim calibration: expected-vs-o
 python3 scripts/nexus_smoke.py "a claim"   # one-command Nexus proof: exit 2 clean with no key (never prints the key); stdout is one parseable JSON doc
 python3 app/cli.py --ledger      # per-call ledger export from local history (routed model, latency, tokens, est. cost)
 python3 tests/test_engine.py       # offline tests (also: tests/test_server.py, tests/test_rehearsal.py, tests/test_usage_proof.py, tests/test_calibration.py)
+python3 tests/test_nexus_wiring.py # Fireworks wiring: env, model ids, timeout/retry, fallback, error UI (mocked HTTP: success/401/429/timeout; no real key)
 ```
 
 Mock mode is deterministic and offline (hash-seeded verdicts) so the demo
@@ -49,14 +50,47 @@ shape works with no key and no spend. Real mode:
 
 ```bash
 ENGINE_MODE=nexus NEXUS_BASE_URL="<nexus-openai-compatible-base>" \
-NEXUS_API_KEY="<key>" NEXUS_MODELS="<m1>,<m2>,<m3>" \
-NEXUS_ESCALATION_MODEL="<reasoning-model>" python3 app/server.py
+NEXUS_API_KEY="<key>" python3 app/server.py
 ```
+
+Model ids are **not** required: with `NEXUS_MODELS` / `NEXUS_ESCALATION_MODEL`
+unset, nexus mode uses real, publicly documented Fireworks ids
+(`glm-latest`, `deepseek-flash-latest`, `minimax-latest` for the panel and
+`kimi-latest` for the adjudicator — see `docs.fireworks.ai/nexus/open-models`).
+They are version-tracking aliases rather than pinned snapshots, and
+availability on your account is never assumed: an unavailable id shows up as
+a visible `not_found` error card, never a silent substitution. Mock mode keeps
+the historical `model-a/b/c` placeholders because its hash-seeded panel is
+what the calibration expectations are built on. Set the vars to override.
 
 Copy `.env.example` to `.env` (0600, gitignored) as a checklist and source it
 (`set -a; . ./.env; set +a`) — the server does not auto-load `.env`, the vars
-must be in the process environment. `NEXUS_TIMEOUT_S` (optional, default 60,
-range 1–120) bounds each Nexus call attempt. **Still to verify by the
+must be in the process environment. Values are normalized (surrounding
+quotes, stray whitespace and a pasted `Bearer ` prefix are stripped), and a
+key that cannot legally sit in an HTTP header fails at preflight with a
+fixable message instead of deep inside the HTTP client. `NEXUS_BASE_URL` must
+be `https` for a non-local host: the bearer token is never sent in cleartext.
+
+**Timeout / retry.** `NEXUS_TIMEOUT_S` (default 60, range 1–120) bounds one
+attempt. `NEXUS_MAX_ATTEMPTS` (default 3, range 1–5) retries only
+`429/500/502/503/504`, with exponential backoff plus jitter; `Retry-After` on a
+`429`/`503` is honored and clamped to 30s (the clamp is reported in the error,
+never silently dropped). `401/403/404/400/402` fail immediately — retrying a
+rejected key only burns the attempt budget. A client-side timeout surfaces as
+a `timeout` error entry, never as an "uncertain" verdict that would read like
+a model opinion.
+
+**Failures are never silent.** A failed call is a visible error card
+(`error_kind`, `error_status`, attempt count, the provider's own message,
+null tokens/cost — never a fabricated `0`). A partial failure keeps the
+surviving live verdicts and returns HTTP 200 with `health.failed`; a run where
+**every** call failed returns **HTTP 502** with the per-call diagnostics
+attached, because three uncertain fallbacks at `agreement 1.0` otherwise read
+as a real unanimous verdict. The only automatic fallback is explicit and
+loud: `NEXUS_FALLBACK=mock` re-runs the panel offline and labels the result
+`fallback_mode: "mock"` with `fallback_from: "nexus"` on every entry, while
+`scripts/nexus_smoke.py`, `rehearsal.py` and `calibration.py` refuse to run
+so live proof can never come from a fallback run. **Still to verify by the
 parent once the key is wired** (the owner claimed the Nexus Pass himself
 on 16 Dec 2026; the key reaches the parent only via a secure card — no
 agent holds it — see Status box and `docs/NEXUS-ACTIVATION-RUNBOOK.md`):

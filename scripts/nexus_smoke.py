@@ -52,7 +52,9 @@ def main(argv=None):
         "ready_for_nexus": cfg["ready_for_nexus"],
         "missing_nexus_vars": cfg["missing_nexus_vars"],
         "panel_models": cfg["panel_models"],
+        "panel_models_source": cfg.get("panel_models_source"),
         "escalation_model": cfg["escalation_model"],
+        "nexus_fallback": cfg.get("nexus_fallback", "off"),
     }
 
     def _emit(doc):
@@ -65,6 +67,18 @@ def main(argv=None):
             "Set ENGINE_MODE=nexus and the NEXUS_* vars from your local "
             ".env (never committed), then re-run. "
             "See docs/NEXUS-ACTIVATION-RUNBOOK.md.", key),
+            file=sys.stderr)
+        return 2
+    if cfg.get("nexus_fallback") == "mock":
+        # This script exists to prove LIVE wiring. With NEXUS_FALLBACK=mock a
+        # dead endpoint silently yields mock verdicts that would otherwise
+        # exit 0/"OK" as if they were live usage proof. Refuse instead.
+        _emit(ready)
+        print(_scrub(
+            "error: NEXUS_FALLBACK=mock is set. The smoke proves live Nexus "
+            "wiring, so it refuses to run while mock fallback could mask a "
+            "failed call. Unset NEXUS_FALLBACK (or set it to 'off') and re-run.",
+            key),
             file=sys.stderr)
         return 2
     if not cfg["ready_for_nexus"]:
@@ -87,12 +101,17 @@ def main(argv=None):
 
     panel = result.get("panel") or []
     entries = list(panel) + ([result["escalation"]] if result.get("escalation") else [])
-    failed = [p for p in entries if not p.get("parse_ok") or "error" in p]
-    smoke_failed = result.get("mode") != "nexus" or not panel or bool(failed)
+    # A failed call, an unparsed reply, OR a mock-fallback entry (which is a
+    # live failure by definition) fails the smoke.
+    failed = [p for p in entries
+              if not p.get("parse_ok") or "error" in p or p.get("fallback_from")]
+    smoke_failed = (result.get("mode") != "nexus" or not panel or bool(failed)
+                    or bool(result.get("fallback_mode")))
     payload = {
         **ready,
         "smoke": "FAILED" if smoke_failed else "OK",
         "mode": result["mode"],
+        "health": result.get("health"),
         "claim": result["claim"],
         "final_verdict": result["final_verdict"],
         "final_confidence": result["final_confidence"],
