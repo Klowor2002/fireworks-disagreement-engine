@@ -90,7 +90,8 @@ textarea:focus{border-color:rgba(255,106,0,.55);box-shadow:0 0 0 3px rgba(255,10
 .final{border:1px solid var(--line2);border-radius:18px;padding:26px 28px;margin-bottom:14px;
  background:linear-gradient(150deg,#191c24,#101218 60%);box-shadow:0 24px 60px rgba(0,0,0,.4);
  display:flex;gap:28px;flex-wrap:wrap;align-items:center}
-.final .claim{flex:1 1 340px;min-width:260px}
+.final .claim{flex:1 1 340px;min-width:0}
+.final .claim q,.evidence,.escalation p{overflow-wrap:anywhere}
 .final .claim q{font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.4;quotes:"\\201C" "\\201D"}
 .final .meta{margin-top:12px;font-size:13px;color:var(--muted)}
 .final .meta b{color:var(--text);font-weight:600}
@@ -123,10 +124,12 @@ textarea:focus{border-color:rgba(255,106,0,.55);box-shadow:0 0 0 3px rgba(255,10
 .escalation h3{font-size:15px;font-weight:650;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .escalation p{margin-top:8px;font-size:14.5px;color:#d8dbe4;max-width:820px}
 .ledger{margin-top:12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden}
+.ledger-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.hint{color:var(--refuted);font-size:13px;margin-top:10px}
 .ledger-head{display:flex;align-items:baseline;gap:12px;padding:16px 20px 6px;flex-wrap:wrap}
 .ledger-head h3{font-size:14.5px;font-weight:650}
 .ledger-head span{font-family:var(--mono);font-size:11px;color:var(--faint)}
-table{width:100%;border-collapse:collapse;font-size:13.5px}
+table{width:100%;min-width:560px;border-collapse:collapse;font-size:13.5px}
 th{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);
  text-align:right;padding:10px 20px;border-bottom:1px solid var(--line);font-weight:500}
 th:first-child,td:first-child{text-align:left}
@@ -151,7 +154,7 @@ footer{margin-top:52px;padding-top:20px;border-top:1px solid var(--line);
 footer .right{margin-left:auto;font-family:var(--mono);font-size:11px}
 .badge{white-space:nowrap}
 @media(max-width:820px){.grid,.steps{grid-template-columns:1fr}.track{display:none}.kbd{display:none}
- .hero{padding-top:38px}.final{padding:22px}.wordmark span{display:none}.badge{font-size:10px;padding:4px 8px}}
+ .hero{padding-top:38px}.final{padding:22px}.wordmark span{display:none}.badge{font-size:10px;padding:4px 8px}th,td{padding-left:12px;padding-right:12px}}
 </style></head><body><div class=wrap>
 <header>
  <div class=mark aria-hidden=true><svg width=19 height=19 viewBox="0 0 24 24" fill=none>
@@ -161,7 +164,7 @@ footer .right{margin-left:auto;font-family:var(--mono);font-size:11px}
  <div class=wordmark>Disagreement Engine <span>/ verdict panel</span></div>
  <div class=head-right>
   <span class=track>Fireworks Buildathon · Indie</span>
-  <span class=badge id=mode-badge><i></i><span id=mode>MOCK · OFFLINE DEMO</span></span>
+  <span class=badge id=mode-badge><i></i><span id=mode>MODE · LOADING</span></span>
  </div>
 </header>
 
@@ -175,7 +178,8 @@ footer .right{margin-left:auto;font-family:var(--mono);font-size:11px}
 
 <section class=composer aria-label="Submit a claim">
  <label for=claim>Claim under review <output id=count>0 chars</output></label>
- <textarea id=claim maxlength=4000 placeholder="Paste a claim — e.g. a viral post's assertion, in English or Indonesian…"></textarea>
+ <textarea id=claim aria-describedby=hint maxlength=4000 placeholder="Paste a claim — e.g. a viral post's assertion, in English or Indonesian…"></textarea>
+ <p class=hint id=hint role=alert hidden>Paste a claim first — type or pick a sample above, then convene the panel.</p>
  <div class=chips id=chips aria-label="Sample claims"></div>
  <div class=actions>
   <button class="btn btn-primary" id=go>Convene the panel
@@ -223,7 +227,7 @@ $('chips').innerHTML=SAMPLES.map((s,i)=>
  `<button class=chip data-i=${i} title="${esc(s[1])}"><span class=lang>${s[0]}</span>${esc(s[1].length>52?s[1].slice(0,52)+'…':s[1])}</button>`).join('');
 $('chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;
  claimEl.value=SAMPLES[+b.dataset.i][1];syncCount();claimEl.focus();};
-function syncCount(){$('count').textContent=claimEl.value.length+' chars';}
+function syncCount(){$('count').textContent=claimEl.value.length+' chars';if(claimEl.value.trim())$('hint').hidden=true;}
 claimEl.oninput=syncCount;
 claimEl.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter')run();};
 $('export').onclick=()=>{if(!lastResult)return;
@@ -248,7 +252,7 @@ async function loadConfig(){
   else if(live)$('honesty').textContent='Live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates until Nexus pricing is wired.';
   else $('honesty').textContent='Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates.';
   if(!lastResult)emptyState(c.panel_models||['model-a','model-b','model-c']);
- }catch(e){$('mode').textContent='MODE UNKNOWN';$('honesty').textContent='Mode unknown (config fetch failed). Treat any verdict shown before this loads as unlabelled and re-check; the server defaults to mock mode.';}}
+ }catch(e){$('mode').textContent='MODE UNKNOWN';$('honesty').textContent='Mode unknown (config fetch failed). Treat any verdict shown before this loads as unlabelled and re-check; the server defaults to mock mode.';if(!lastResult)out.innerHTML=`<div class=error><b>Mode unknown — configuration could not be loaded.</b> The panel's mode (mock vs live Nexus) is unverified, so no verdict from this page can be trusted yet. Reload the page; if this persists, the server is not answering /api/config.</div>`;}}
 function panelCard(p,i,dissentSet){
  const dissent=dissentSet&&dissentSet.has(p.model+'|'+p.verdict);
  return `<article class="card${dissent?' is-dissent':''}">
@@ -267,7 +271,8 @@ function panelCard(p,i,dissentSet){
    ${dissent?'<span class=uncertain>dissenting</span>':''}</div></article>`;}
 async function run(){
  const claim=claimEl.value.trim();
- if(!claim){claimEl.focus();return;}
+ if(!claim){$('hint').hidden=false;claimEl.focus();return;}
+ $('hint').hidden=true;$('export').disabled=true;
  $('go').disabled=true;$('go').firstChild.textContent='Panel deliberating… ';
  out.innerHTML=`<div class=loading><div class=spinner></div>
   Three models are reading the claim independently — no shared context, no peeking.</div>`;
@@ -305,13 +310,13 @@ async function run(){
    <section class=ledger>
     <div class=ledger-head><h3>Cost &amp; latency ledger</h3>
      <span>${esc(d.mode||'')} · ${d.ledger.calls} calls · ${esc(d.evidence_label||'model-provided evidence')} · estimates until Nexus pricing is wired</span></div>
-    <table><tr><th>Model</th><th>Attempts</th><th>Latency</th><th>Tokens in/out</th><th>Cost est.</th></tr>
-    ${d.ledger.per_model.map(p=>`<tr><td>${esc(p.model)}</td><td>${p.attempts??1}</td><td>${p.latency_ms} ms</td>
+    <div class=ledger-scroll><table><tr><th>Model</th><th>Routed</th><th>Attempts</th><th>Latency</th><th>Tokens in/out</th><th>Cost est.</th></tr>
+    ${d.ledger.per_model.map(p=>`<tr><td>${esc(p.model)}</td><td>${esc(p.routed_model||'not_returned')}</td><td>${p.attempts??1}</td><td>${p.latency_ms} ms</td>
       <td>${p.tokens_in??'—'} / ${p.tokens_out??'—'}</td><td>${money(p.cost_usd_est)}</td></tr>`).join('')}
-    <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td><td></td>
-      <td>${money(d.ledger.cost_usd_est)}</td></tr></table></section>`;
+    <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td><td></td><td></td>
+      <td>${money(d.ledger.cost_usd_est)}</td></tr></table></div></section>`;
   out.scrollIntoView({behavior:'smooth',block:'start'});
- }catch(e){out.innerHTML=`<div class=error>Panel could not convene: ${esc(e.message)}</div>`;}
+ }catch(e){lastResult=null;$('export').disabled=true;out.innerHTML=`<div class=error>Panel could not convene: ${esc(e.message)}. Check the server is running, then try again.</div>`;}
  finally{$('go').disabled=false;$('go').firstChild.textContent='Convene the panel ';}
 }
 $('go').onclick=run;

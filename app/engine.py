@@ -193,6 +193,11 @@ def _mock_call(model, claim):
 
 def _nexus_call(model, claim, extra=""):
     base = os.environ["NEXUS_BASE_URL"].strip().rstrip("/")
+    # Accept a dashboard value pasted either as the OpenAI-compatible base
+    # (.../v1) or as the full endpoint (.../v1/chat/completions): strip any
+    # trailing endpoint suffix so the append below never doubles it (404).
+    while base.endswith("/chat/completions"):
+        base = base[: -len("/chat/completions")].rstrip("/")
     key = os.environ["NEXUS_API_KEY"].strip()
     timeout = _timeout_s()
     t0 = time.time()
@@ -247,11 +252,13 @@ def _call(model, claim, mode, extra=""):
     try:
         return _mock_call(model, claim) if mode == "mock" else _nexus_call(model, claim, extra)
     except Exception as e:  # one model dying must not kill the panel
+        # No usable usage returned: tokens/cost stay null (shown "-"), never a
+        # fabricated 0 that would silently total as free (see ledger contract).
         return {"model": model, "routed_model": "not_returned", "verdict": "uncertain", "confidence": 0.0,
                 "evidence": f"call failed: {type(e).__name__}", "source_hint": "",
                 "parse_ok": False, "attempts": getattr(e, "_attempts", 1),
-                "latency_ms": int((time.time() - t0) * 1000), "tokens_in": 0, "tokens_out": 0,
-                "cost_usd_est": 0.0, "mode": mode, "error": str(e)[:200]}
+                "latency_ms": int((time.time() - t0) * 1000), "tokens_in": None, "tokens_out": None,
+                "cost_usd_est": None, "mode": mode, "error": str(e)[:200]}
 
 def config_status():
     """Non-secret Nexus wiring status for UI/health. Never returns the key."""
@@ -321,6 +328,61 @@ def read_history(limit=20):
         return rows
     except Exception:
         return []
+
+def ledger_rows(result):
+    """Flat per-call usage-proof rows for one run_panel result.
+
+    Each row carries the model id the API reported in its response
+    (``routed_model``; ``not_returned`` when the API omitted it), latency,
+    tokens and the cost estimate. Cost is always labeled an estimate:
+    ``cost_is_estimated`` is True until dashboard pricing is wired.
+    """
+    entries = list(result.get("panel") or [])
+    if result.get("escalation"):
+        entries.append(result["escalation"])
+    rows = []
+    for p in entries:
+        rows.append({
+            "model": p.get("model"),
+            "routed_model": p.get("routed_model") or "not_returned",
+            "mode": p.get("mode", result.get("mode")),
+            "verdict": p.get("verdict"),
+            "latency_ms": p.get("latency_ms"),
+            "tokens_in": p.get("tokens_in"),
+            "tokens_out": p.get("tokens_out"),
+            "attempts": p.get("attempts"),
+            "cost_usd_est": p.get("cost_usd_est"),
+            "cost_is_estimated": True,
+        })
+    return rows
+
+
+def ledger_rows_from_history(rows):
+    """Flatten history.jsonl rows (as returned by read_history) to per-call rows.
+
+    Pre-fix history rows have no per-call ``routed_model``; those rows get
+    ``not_returned`` rather than an invented model id.
+    """
+    out = []
+    for r in rows or []:
+        ledger = r.get("ledger") or {}
+        for p in ledger.get("per_model") or []:
+            out.append({
+                "ts": r.get("ts"),
+                "claim": r.get("claim"),
+                "mode": r.get("mode"),
+                "final_verdict": r.get("final_verdict"),
+                "model": p.get("model"),
+                "routed_model": p.get("routed_model") or "not_returned",
+                "latency_ms": p.get("latency_ms"),
+                "tokens_in": p.get("tokens_in"),
+                "tokens_out": p.get("tokens_out"),
+                "attempts": p.get("attempts"),
+                "cost_usd_est": p.get("cost_usd_est"),
+                "cost_is_estimated": bool(ledger.get("cost_is_estimated", True)),
+            })
+    return out
+
 
 def _validate_claim(claim):
     if not isinstance(claim, str):
@@ -404,7 +466,7 @@ def run_panel(claim, mode=None):
                    "cost_usd_est": None if total_cost is None else round(total_cost, 6),
                    "cost_is_estimated": True,
                    "per_model": [{k: p[k] for k in
-                       ("model", "latency_ms", "tokens_in", "tokens_out", "cost_usd_est", "attempts")}
+                       ("model", "routed_model", "latency_ms", "tokens_in", "tokens_out", "cost_usd_est", "attempts")}
                        for p in ledger]},
     }
     append_history(result)

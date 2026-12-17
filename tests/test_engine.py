@@ -148,6 +148,15 @@ def test_error_entry_schema():
         assert p["verdict"] == "uncertain" and p["parse_ok"] is False
         assert p["routed_model"] == "not_returned" and p["attempts"] == 1
         assert p["latency_ms"] >= 0 and "boom" in p["error"]
+        # Regression: a failed call returns no usable usage, so tokens/cost
+        # must be null (shown "-"), never a fabricated 0 / $0.0 that totals
+        # as free in the ledger (docs/NEXUS-INTEGRATION.md ledger contract).
+        assert p["tokens_in"] is None and p["tokens_out"] is None
+        assert p["cost_usd_est"] is None
+    assert r["ledger"]["tokens_in"] is None and r["ledger"]["tokens_out"] is None
+    assert r["ledger"]["cost_usd_est"] is None
+    assert all(q["tokens_in"] is None and q["cost_usd_est"] is None
+               for q in r["ledger"]["per_model"])
 
 def test_nexus_stub_retry_and_usage():
     import json as _json, threading
