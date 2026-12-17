@@ -14,8 +14,13 @@ Canonical commands use the default port 8090. This rehearsal ran the same
 code on `PORT=18090` (18091 for the Nexus-mode probe) because port 8090 was
 occupied by sandbox platform infra on the rehearsal machine; timings are
 localhost either way. Fresh numbers supersede the 15–16 Dec table in
-`docs/DEMO-PLAN.md` where they differ (page is now 23,648 bytes after the
-face fixes in `docs/FACE-AUDIT.md`).
+`docs/DEMO-PLAN.md` where they differ. Page size moved again with the 17 Dec
+hostile-judge audit fixes (`app/server.py` gained the confidence-basis label,
+the verdict-of-record dissent wording and the mock routed-column disclosure):
+**24,884 bytes**, measured `len(server.PAGE.encode())` on 17 Dec. Earlier
+counts in this file (23,648B) and in `docs/DEMO-PLAN.md` (22,737B) are dated
+measurements of the page as it was then — re-measure on the recording machine
+instead of quoting any of them.
 
 ## 0. Pre-record setup (off-camera, ~1 min)
 
@@ -39,7 +44,8 @@ the mobile face is for judges' phones, not the video frame.
 ## Variant A — mock rehearsal cut (rehearsed live 16 Dec, post-fix)
 
 System timings measured this session (CPython 3.12.3, Linux x86_64, localhost):
-`GET /` 0.6ms ×3 (23,648B, warm); `POST /api/verdict` Eiffel **168ms ×3**
+`GET /` 0.6ms ×3 (23,648B at the time, warm — now 24,884B after the 17 Dec
+audit fixes); `POST /api/verdict` Eiffel **168ms ×3**
 (panel + escalation in one response); CLI verdict **0.23–0.24s ×3**;
 rehearsal harness (10 claims) **1.43s**; calibration harness (16 claims)
 **1.90s**; browser chip→textarea **85ms**, click→everything-rendered **264ms**

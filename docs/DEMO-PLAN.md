@@ -32,7 +32,9 @@ commands/UI (server timings are localhost; re-run the commands to reproduce
 on the recording machine). Mock verdicts are deterministic; latencies vary
 by machine load but the orders of magnitude below are the claim.
 Re-verified 16 Dec 2026 (same machine class, mock): startup-to-health
-56ms; warm `GET /` 0–1ms ×3 (22,737 bytes); `POST /api/verdict` Eiffel
+56ms; warm `GET /` 0–1ms ×3 (22,737 bytes — page size at that date; it is
+24,884 bytes after the 17 Dec audit fixes, see `docs/DEMO-VIDEO-PACK.md`);
+`POST /api/verdict` Eiffel
 168ms ×3 (panel 78/82/53ms, escalation 84ms, cost $0.000208); CLI
 0.21–0.24s ×3; browser (Playwright-core + system Chromium) cold first
 load 3.80s, chip→textarea 90ms, click→render 232ms, mock badge/banner/
@@ -40,7 +42,7 @@ dissent all present.
 
 | Beat (budget) | Actual command / event | Measured | Verdict vs budget |
 |---|---|---|---|
-| 0:00 Landing (10s) | `python3 app/server.py` → first healthy `/health`; warm `GET /` | startup-to-health **58ms**; warm `GET /` median **1ms** (3 runs: 2/1/0ms, 22,737 bytes); cold browser launch + first load **3.62s** (one-time, pre-record) | Fits. Open the browser before recording; on-camera landing is then instant |
+| 0:00 Landing (10s) | `python3 app/server.py` → first healthy `/health`; warm `GET /` | startup-to-health **58ms**; warm `GET /` median **1ms** (3 runs: 2/1/0ms, 22,737 bytes at that date); cold browser launch + first load **3.62s** (one-time, pre-record) | Fits. Open the browser before recording; on-camera landing is then instant |
 | 0:10 Paste claim (15s) | Click Eiffel sample chip (or type), then "Convene the panel" | chip → textarea filled automated **<50ms**; verified claim text exact in browser run | Fits — the 15s is presenter typing/narration, system adds ~0s |
 | 0:25 Panel splits (25s) | `POST /api/verdict` (Eiffel): 3 panel calls in parallel, then UI renders | HTTP median **168ms** (3 runs: 169/168/168ms); panel latencies 78/82/53ms; browser click→panel+escalation+ledger rendered **251ms** | Fits with ~24.7s headroom. **Honest nuance:** cards do not stream in one-by-one — one response renders verdict, panel, escalation and ledger together (`app/server.py` `run()`), so narrate section-by-section over the single render |
 | 0:50 Escalation (20s) | Escalation call inside the same POST (sequential after panel) | **84ms** of the 168ms wall (ledger row `model-reasoning`); adjudication section visible in the same browser render | Fits with ~19.8s headroom (narrate/scroll to the adjudication card) |
