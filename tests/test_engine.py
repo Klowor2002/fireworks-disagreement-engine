@@ -246,6 +246,10 @@ def test_cli_errors():
                        capture_output=True, text=True, timeout=20)
     assert p.returncode == 2 and "error: claim must be 1..4000 chars" in p.stderr, p.stderr
     assert "Traceback" not in p.stderr
+    p = subprocess.run([sys.executable, "cli.py", ""], cwd=appdir, env=env,
+                       capture_output=True, text=True, timeout=20)
+    assert p.returncode == 2 and "error: claim must be 1..4000 chars" in p.stderr, p.stderr
+    assert "Traceback" not in p.stderr
     env2 = dict(env, ENGINE_MODE="nexus")
     p = subprocess.run([sys.executable, "cli.py", "a claim"], cwd=appdir, env=env2,
                        capture_output=True, text=True, timeout=20)

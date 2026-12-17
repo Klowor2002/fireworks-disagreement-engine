@@ -20,7 +20,7 @@ if __name__ == "__main__":
             print(json.dumps({"cost_is_estimated": True,
                               "rows": ledger_rows_from_history(read_history(100))},
                              indent=2)); sys.exit(0)
-        if not a.claim:
+        if a.claim is None:
             ap.error("claim required (or --config / --history)")
         print(json.dumps(run_panel(a.claim, mode=a.mode), indent=2))
     except ValueError as e:

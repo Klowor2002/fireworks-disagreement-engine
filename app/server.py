@@ -401,5 +401,5 @@ if __name__ == "__main__":
     except ValueError:
         print(f"invalid PORT {raw_port!r}: expected an integer 1..65535", file=sys.stderr)
         raise SystemExit(2)
-    print(f"Disagreement Engine on http://127.0.0.1:{port} mode={os.environ.get('ENGINE_MODE','mock').strip().lower()}")
+    print(f"Disagreement Engine on http://127.0.0.1:{port} mode={os.environ.get('ENGINE_MODE','mock').strip().lower()}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
