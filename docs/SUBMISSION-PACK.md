@@ -207,7 +207,7 @@ python3 tests/test_usage_proof.py  # expected last line: ALL USAGE-PROOF TESTS P
 python3 tests/test_calibration.py  # expected last line: ALL CALIBRATION TESTS PASS
 ```
 
-(13 engine test functions, 1 HTTP server test, 6 rehearsal tests,
+(13 engine test functions, 1 HTTP server test, 7 rehearsal tests,
 12 usage-proof tests, 9 calibration tests — run every file above.)
 
 ### 7.2 CLI smoke (mock)

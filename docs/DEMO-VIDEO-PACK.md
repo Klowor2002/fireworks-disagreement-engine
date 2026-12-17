@@ -121,7 +121,7 @@ accounts"); ThreadingHTTPServer on 127.0.0.1; vanilla HTML/CSS/JS single-page
 tribunal UI; CLI (`app/cli.py`: verdict / `--config` / `--history` / `--ledger`);
 local append-only `history.jsonl` (gitignored); rehearsal + calibration
 harnesses (`scripts/rehearsal.py`, `scripts/calibration.py`,
-`scripts/nexus_smoke.py`); 35 offline tests across 5 files; Fireworks Nexus
+`scripts/nexus_smoke.py`); 42 offline tests across 5 files; Fireworks Nexus
 (OpenAI-compatible base) in live mode — unconfigured in this repo until the
 owner's claimed pass is wired by the parent (see runbook).
 
