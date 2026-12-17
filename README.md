@@ -31,6 +31,12 @@ live panel, no split, no escalation, no ledger.
    uncertain split keeps the majority verdict with dissent noted, no
    adjudicator call.
 4. **Ledger** — per-model latency, tokens in/out, estimated USD cost, wall time.
+5. **Degraded runs are labeled** — a failed or unparsed call becomes an
+   uncertain/0% entry, so a dead key would still read "agreement 1.0".
+   Every result therefore carries `degraded` and `failed_calls` (history rows
+   too, `null` on rows written before the flag existed), ledger exports mark
+   each row `failed`, and the UI shows a "Degraded verdict" banner instead of
+   the agreement/dissent headline.
 
 ## Run it
 
@@ -41,7 +47,7 @@ python3 scripts/rehearsal.py --mode mock   # fixed 10-claim splits table (mock-l
 python3 scripts/calibration.py --mode mock # 16-claim calibration: expected-vs-observed classes + split/escalation rates (mock gate; docs/CALIBRATION-CLAIMS.md)
 python3 scripts/nexus_smoke.py "a claim"   # one-command Nexus proof: exit 2 clean with no key (never prints the key); stdout is one parseable JSON doc
 python3 app/cli.py --ledger      # per-call ledger export from local history (routed model, latency, tokens, est. cost)
-python3 tests/test_engine.py       # offline tests (also: tests/test_server.py, tests/test_rehearsal.py, tests/test_usage_proof.py, tests/test_calibration.py)
+python3 tests/test_engine.py       # offline tests (also: tests/test_server.py, tests/test_server_robustness.py, tests/test_nexus_hardening.py, tests/test_rehearsal.py, tests/test_usage_proof.py, tests/test_calibration.py)
 ```
 
 Mock mode is deterministic and offline (hash-seeded verdicts) so the demo
@@ -64,6 +70,13 @@ exact Nexus base URL, open-weight model ids, and whether usage/pricing
 is returned per call. `NEXUS_BASE_URL` is the OpenAI-compatible base
 (without a trailing `/chat/completions`; a pasted full endpoint is also
 accepted and de-duplicated — the code appends `/chat/completions` once).
+It must be `https` unless the host is loopback (`localhost`, `127.0.0.0/8`,
+`::1`), because plain http to a remote host would put `NEXUS_API_KEY` on the
+wire in cleartext. The client never follows a redirect to another host or
+scheme, ignores `http_proxy`/`https_proxy`, and redacts the key from error
+strings. The server binds `127.0.0.1` only and answers `403` to a `Host`
+header that is not a loopback name (DNS-rebinding gate; add a tunnel
+hostname with `ENGINE_ALLOWED_HOSTS=host1,host2`).
 Until verified, ledger cost stays an explicit estimate and `routed_model`
 shows `not_returned` when the API omits it.
 

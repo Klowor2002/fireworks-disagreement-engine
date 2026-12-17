@@ -11,7 +11,7 @@ Modes:
            in env (see .env.example). Verify exact Nexus surface at kickoff
            (14 Dec) before trusting model ids / pricing.
 """
-import concurrent.futures, hashlib, json, math, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+import concurrent.futures, hashlib, ipaddress, json, math, os, re, threading, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
 VERDICTS = ("supported", "refuted", "uncertain")
@@ -55,13 +55,33 @@ def _shared_problems():
         problems.append("set NEXUS_ESCALATION_MODEL to a non-empty model id")
     return problems
 
+def _is_loopback_host(host):
+    # No name resolution here: only the literal loopback names count, so a
+    # hostname that merely looks local can never qualify.
+    host = (host or "").strip().lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
 def _base_url_problem():
     base = os.environ.get("NEXUS_BASE_URL", "").strip()
     if not base:
         return "set NEXUS_BASE_URL"
-    u = urllib.parse.urlparse(base)
+    try:
+        u = urllib.parse.urlparse(base)
+        host = u.hostname
+    except ValueError:
+        # urlparse raises on e.g. an unterminated IPv6 literal; a bad URL is
+        # a config problem to report, never an exception out of /health.
+        return "NEXUS_BASE_URL is not a valid URL"
     if u.scheme not in ("http", "https") or not u.netloc:
         return "NEXUS_BASE_URL must be an http(s) URL"
+    if u.scheme == "http" and not _is_loopback_host(host):
+        return ("NEXUS_BASE_URL must use https for a non-loopback host "
+                "(http would send NEXUS_API_KEY in cleartext)")
     return None
 
 def _nexus_problems():
@@ -367,6 +387,8 @@ def append_history(result):
                    "final_verdict": result["final_verdict"],
                    "final_confidence": result["final_confidence"],
                    "agreement": result["agreement"], "escalated": result["escalated"],
+                   "degraded": bool(result.get("degraded")),
+                   "failed_calls": result.get("failed_calls"),
                    "ledger": result["ledger"]}
             with open(_history_path(), "a") as f:
                 f.write(json.dumps(row) + "\n")
@@ -427,6 +449,9 @@ def ledger_rows(result):
             "attempts": p.get("attempts"),
             "cost_usd_est": p.get("cost_usd_est"),
             "cost_is_estimated": True,
+            # A failed/unparsed call is marked per row, so an export can
+            # never present a dead call as a normal priced one.
+            "failed": bool(not p.get("parse_ok") or "error" in p),
         })
     return rows
 
@@ -454,6 +479,9 @@ def ledger_rows_from_history(rows):
                 "attempts": p.get("attempts"),
                 "cost_usd_est": p.get("cost_usd_est"),
                 "cost_is_estimated": bool(ledger.get("cost_is_estimated", True)),
+                # Run-level flag written by run_panel; null on rows written
+                # before the flag existed (never backfilled as a clean run).
+                "degraded": r.get("degraded"),
             })
     return out
 
@@ -519,6 +547,10 @@ def run_panel(claim, mode=None):
                 escalation["verdict"] = top
         final, confidence = escalation["verdict"], escalation["confidence"]
     ledger = panel + ([escalation] if escalation else [])
+    # A failed or unparsed call is an uncertain/0% fallback, so an all-failed
+    # panel still reads agreement 1.0 with no dissent. Flag that explicitly:
+    # consumers (UI, harnesses, exports) must never present it as a clean run.
+    failed_calls = sum(1 for p in ledger if not p.get("parse_ok") or "error" in p)
     def _sum_or_none(key):
         return None if any(p.get(key) is None for p in ledger) else sum(p[key] for p in ledger)
     total_cost = _sum_or_none("cost_usd_est")
@@ -529,6 +561,7 @@ def run_panel(claim, mode=None):
         "confidence_range": [min(p["confidence"] for p in panel),
                              max(p["confidence"] for p in panel)] if panel else [0, 0],
         "evidence_label": "model-provided, not retrieved",
+        "degraded": failed_calls > 0, "failed_calls": failed_calls,
         "escalated": bool(escalation), "escalation": escalation,
         "final_verdict": final, "final_confidence": confidence,
         "dissent": dissent,

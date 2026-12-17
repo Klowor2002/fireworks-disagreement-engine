@@ -158,6 +158,83 @@ def test_error_entry_schema():
     assert all(q["tokens_in"] is None and q["cost_usd_est"] is None
                for q in r["ledger"]["per_model"])
 
+def test_result_flags_degraded_panels():
+    from unittest import mock
+    # Clean mock run: never degraded.
+    r = run_panel("a clean mock claim", mode="mock")
+    assert r["degraded"] is False and r["failed_calls"] == 0
+    # All calls failing: agreement still reads 1.0 over uncertain fallbacks,
+    # so the explicit flag is what consumers must check.
+    with mock.patch.dict(os.environ, {"ENGINE_HISTORY": _TMP_HISTORY, "ENGINE_MODE": "nexus",
+                                      "NEXUS_BASE_URL": "https://example.invalid/v1",
+                                      "NEXUS_API_KEY": "dummy"}, clear=True):
+        with mock.patch.object(engine, "_nexus_call", side_effect=RuntimeError("boom")):
+            r = run_panel("a claim", mode="nexus")
+    assert r["degraded"] is True and r["failed_calls"] == 3
+    assert r["agreement"] == 1.0 and r["final_verdict"] == "uncertain"
+    # One failed call in three: partial, still flagged with the exact count.
+    calls = {"n": 0}
+    def flaky(model, claim, extra=""):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("boom")
+        return engine._mock_call(model, claim)
+    with mock.patch.dict(os.environ, {"ENGINE_HISTORY": _TMP_HISTORY, "ENGINE_MODE": "nexus",
+                                      "NEXUS_BASE_URL": "https://example.invalid/v1",
+                                      "NEXUS_API_KEY": "dummy"}, clear=True):
+        with mock.patch.object(engine, "_nexus_call", side_effect=flaky):
+            r = run_panel("a claim", mode="nexus")
+    assert r["degraded"] is True and r["failed_calls"] == 1
+    # The flag is carried into the history row (the ledger of record).
+    hist = os.path.join(tempfile.mkdtemp(), "degraded.jsonl")
+    with mock.patch.dict(os.environ, {"ENGINE_HISTORY": hist, "ENGINE_MODE": "nexus",
+                                      "NEXUS_BASE_URL": "https://example.invalid/v1",
+                                      "NEXUS_API_KEY": "dummy"}, clear=True):
+        with mock.patch.object(engine, "_nexus_call", side_effect=RuntimeError("boom")):
+            run_panel("history probe", mode="nexus")
+        rows = engine.read_history(5)
+    assert len(rows) == 1 and rows[0]["claim"] == "history probe"
+    assert rows[0]["degraded"] is True and rows[0]["failed_calls"] == 3
+    # Ledger exports carry the same truth: per-call `failed` on a live
+    # result, run-level `degraded` from history (null on pre-flag rows,
+    # never backfilled as a clean run).
+    partial = engine.ledger_rows(r)
+    assert len(partial) == 3 and sum(row["failed"] for row in partial) == 1
+    assert not any(row["failed"] for row in engine.ledger_rows(
+        run_panel("clean ledger probe", mode="mock")))
+    assert all(row["degraded"] is True for row in engine.ledger_rows_from_history(rows))
+    legacy = [{"claim": "c", "ledger": {"per_model": [{"model": "m", "latency_ms": 1}]}}]
+    assert engine.ledger_rows_from_history(legacy)[0]["degraded"] is None
+
+def test_base_url_scheme_and_malformed_url():
+    from unittest import mock
+    base = {"ENGINE_HISTORY": _TMP_HISTORY, "ENGINE_MODE": "nexus", "NEXUS_API_KEY": "dummy"}
+    with mock.patch.dict(os.environ, {**base, "NEXUS_BASE_URL": "https://example.invalid/v1"}, clear=True):
+        assert engine._base_url_problem() is None
+        assert engine.config_status()["ready_for_nexus"] is True
+    # http stays allowed for loopback stubs (the whole offline test suite).
+    for loopback in ("http://127.0.0.1:9/v1", "http://localhost:9/v1",
+                     "http://[::1]:9/v1", "http://127.5.5.5/v1"):
+        with mock.patch.dict(os.environ, {**base, "NEXUS_BASE_URL": loopback}, clear=True):
+            assert engine._base_url_problem() is None, loopback
+    # http to anything else would put the bearer key on the wire in cleartext.
+    for remote in ("http://example.invalid/v1", "http://localhost.evil.example/v1",
+                   "http://127.0.0.1.evil.example/v1", "http://10.0.0.5/v1"):
+        with mock.patch.dict(os.environ, {**base, "NEXUS_BASE_URL": remote}, clear=True):
+            problem = engine._base_url_problem()
+            assert problem and "https" in problem, remote
+            c = engine.config_status()
+            assert c["ready_for_nexus"] is False and "NEXUS_BASE_URL" in c["missing_nexus_vars"]
+            try:
+                run_panel("a claim", mode="nexus"); assert False, remote
+            except ValueError as e:
+                assert "https" in str(e) and "dummy" not in str(e)
+    # A malformed URL is a reported problem, not an exception out of /health.
+    for bad in ("http://[bad/v1", "https://[::1/v1", "http://", "not-a-url"):
+        with mock.patch.dict(os.environ, {**base, "NEXUS_BASE_URL": bad}, clear=True):
+            assert engine._base_url_problem(), bad
+            assert engine.config_status()["ready_for_nexus"] is False, bad
+
 def test_nexus_stub_retry_and_usage():
     import json as _json, threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -259,6 +336,8 @@ if __name__ == "__main__":
     test_parse(); test_panel_mock(); test_bad_claim(); test_config_and_history()
     test_hostile_claims(); test_mode_and_config_validation(); test_parse_hardening()
     test_ledger_invariants_mock(); test_tie_break_not_always_supported()
-    test_error_entry_schema(); test_nexus_stub_retry_and_usage()
+    test_error_entry_schema(); test_result_flags_degraded_panels()
+    test_base_url_scheme_and_malformed_url()
+    test_nexus_stub_retry_and_usage()
     test_history_corruption_and_concurrency(); test_cli_errors()
     print("ALL TESTS PASS")

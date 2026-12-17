@@ -202,13 +202,16 @@ git clone https://github.com/Klowor2002/fireworks-disagreement-engine.git
 cd fireworks-disagreement-engine
 python3 tests/test_engine.py       # expected last line: ALL TESTS PASS
 python3 tests/test_server.py       # expected last line: ALL SERVER TESTS PASS
+python3 tests/test_server_robustness.py  # expected last line: ALL SERVER ROBUSTNESS TESTS PASS
+python3 tests/test_nexus_hardening.py    # expected last line: ALL NEXUS HARDENING TESTS PASS
 python3 tests/test_rehearsal.py    # expected last line: ALL REHEARSAL TESTS PASS
 python3 tests/test_usage_proof.py  # expected last line: ALL USAGE-PROOF TESTS PASS
 python3 tests/test_calibration.py  # expected last line: ALL CALIBRATION TESTS PASS
 ```
 
-(13 engine test functions, 1 HTTP server test, 6 rehearsal tests,
-12 usage-proof tests, 9 calibration tests — run every file above.)
+(15 engine test functions, 1 HTTP server test, 6 server-robustness tests,
+7 Nexus-hardening tests, 7 rehearsal tests, 12 usage-proof tests,
+9 calibration tests — run every file above.)
 
 ### 7.2 CLI smoke (mock)
 
