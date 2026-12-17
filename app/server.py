@@ -281,19 +281,30 @@ async function run(){
    body:JSON.stringify({claim})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
   lastResult=d;$('export').disabled=false;
+  // A failed call comes back as an uncertain/0% entry with parse_ok=false and
+  // an error, so an all-failed panel still reads 100% agreement with "no
+  // dissent". Never let that masquerade as a live verdict: count the failed
+  // calls and say so, in place of the agreement/dissent headline.
+  const entries=[...(d.panel||[]),...(d.escalation?[d.escalation]:[])];
+  const failed=entries.filter(p=>p.parse_ok===false||p.error);
+  const degraded=failed.length>0;
+  const why=failed.map(p=>esc(p.model)+': '+esc(p.error||'unparsed reply')).join('; ');
+  const degradedBanner=degraded?`<div class=error style="margin:0 0 14px" role=alert><b>Degraded verdict — ${failed.length} of ${entries.length} model calls failed or returned unparseable output.</b> ${why}. This is not a complete panel result; check the wiring (.env.example) and convene again.</div>`:'';
   const dissent=d.dissent&&d.dissent.length
    ?`<div class=dissent><b>Panel minority preserved:</b> ${d.dissent.map(p=>esc(p.model)+' said '+esc(p.verdict)).join('; ')} — kept on the record, not averaged away.</div>`
+   :degraded?`<div class=dissent>No usable dissent — the failed calls left nothing to compare.</div>`
    :`<div class=dissent>No dissent — the panel spoke with one voice.</div>`;
   const dissentSet=new Set((d.dissent||[]).map(p=>p.model+'|'+p.verdict));
   const modeBanner=d.mode==='mock'
    ?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>MOCK verdict:</b> deterministic offline demo — not a live Nexus model call. Costs are estimates.</div>`
-   :d.mode==='nexus'?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>NEXUS verdict:</b> live call — evidence is model-provided, not retrieved.</div>`:'';
+   :d.mode==='nexus'?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>${degraded?'NEXUS call attempted — degraded, see above':'NEXUS verdict: live call — evidence is model-provided, not retrieved'}</b></div>`:'';
   out.innerHTML=`
    <p class=section-label>Verdict of record</p>
+   ${degradedBanner}
    <section class=final>
     ${modeBanner}
     <div class=claim><q>${esc(d.claim)}</q>
-     <p class=meta>Agreement <b>${pct(d.agreement)}</b> · ${esc(d.parsed||'')} ·
+     <p class=meta>${degraded?'Agreement <b>— (calls failed)</b>':'Agreement <b>'+pct(d.agreement)+'</b>'} · ${esc(d.parsed||'')} ·
       confidence range <b>${pct(d.confidence_range[0])}–${pct(d.confidence_range[1])}</b> ·
       ${d.escalated?'escalated to adjudicator':'no escalation needed'}</p>${dissent}</div>
     <div class=verdict-block>
@@ -321,27 +332,69 @@ async function run(){
 }
 $('go').onclick=run;
 loadConfig();
+// A ?claim= link only pre-fills the box. Auto-running it would let any
+// crafted link spend Nexus calls (or render an attacker's claim as a verdict)
+// the moment the page opens; convening stays an explicit click.
 const deep=new URLSearchParams(location.search).get('claim');
-if(deep){claimEl.value=deep;syncCount();run();}
+if(deep){claimEl.value=deep;syncCount();}
 </script></body></html>"""
 
 PANELS_IN_FLIGHT = threading.BoundedSemaphore(8)
+# A client that opens a connection and then stalls (declared Content-Length,
+# no body) must not hold a handler thread, and must never hold a panel slot.
+REQUEST_TIMEOUT_S = 10
+# Loopback-only server: a request whose Host header names anything else is a
+# DNS-rebinding attempt from a page the judge happens to have open, not a
+# local user. There is no auth and no CORS, so the Host check is the gate.
+_ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+
+def _allowed_hosts():
+    # Optional extra names (e.g. a tunnel/preview hostname) from
+    # ENGINE_ALLOWED_HOSTS, comma-separated, exact match only.
+    extra = os.environ.get("ENGINE_ALLOWED_HOSTS", "")
+    return _ALLOWED_HOSTS | {h.strip().lower() for h in extra.split(",") if h.strip()}
 
 class H(BaseHTTPRequestHandler):
+    timeout = REQUEST_TIMEOUT_S  # socket timeout for request line, headers and body
     def log_message(self, *a): pass
+    def handle(self):
+        try:
+            super().handle()
+        except TimeoutError:
+            self.close_connection = True  # idle or stalled client; nothing to report
     def _send(self, code, body, ctype="application/json"):
         b = body if isinstance(body, bytes) else body.encode()
-        self.send_response(code); self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(b)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.send_response(code); self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass  # client hung up or stalled mid-response; nothing to report
     def _route(self):
         return urlparse(self.path).path
+    def _host_ok(self):
+        raw = (self.headers.get("Host") or "").strip()
+        if not raw:
+            return True  # HTTP/1.0 clients may omit Host
+        allowed = _allowed_hosts()
+        if raw.startswith("["):  # IPv6 literal, optionally with :port
+            host, _, rest = raw.partition("]")
+            return host + "]" in allowed and (not rest or rest.startswith(":"))
+        host, _, port = raw.partition(":")
+        return host.lower() in allowed and (not port or port.isdigit())
+    def _guard_host(self):
+        if self._host_ok():
+            return False
+        self._send(403, json.dumps({"error": "Host header not allowed: use localhost / 127.0.0.1 (or set ENGINE_ALLOWED_HOSTS)"}))
+        return True
     def do_GET(self):
+        if self._guard_host():
+            return
         route = self._route()
         if route in ("/", "/index.html"):
             self._send(200, PAGE, "text/html; charset=utf-8")
@@ -359,6 +412,8 @@ class H(BaseHTTPRequestHandler):
     do_DELETE = _not_found
     do_PATCH = _not_found
     def do_POST(self):
+        if self._guard_host():
+            return
         if self._route() != "/api/verdict":
             return self._send(404, json.dumps({"error": "not found"}))
         ctype = (self.headers.get("Content-Type", "").split(";")[0].strip().lower())
@@ -373,11 +428,19 @@ class H(BaseHTTPRequestHandler):
             return self._send(400, json.dumps({"error": "invalid Content-Length header"}))
         if n > 65536:
             return self._send(413, json.dumps({"error": "request body too large (max 65536 bytes)"}))
+        # Read the body before taking a panel slot: a slow client may hold a
+        # connection, never a slot. The socket timeout bounds the wait.
+        try:
+            raw = self.rfile.read(n)
+        except TimeoutError:
+            return self._send(408, json.dumps({"error": "request body not received in time"}))
+        if len(raw) != n:
+            return self._send(400, json.dumps({"error": "request body shorter than Content-Length"}))
         if not PANELS_IN_FLIGHT.acquire(blocking=False):
             return self._send(503, json.dumps({"error": "panel busy; try again shortly"}))
         try:
             try:
-                payload = json.loads(self.rfile.read(n) or b"{}")
+                payload = json.loads(raw or b"{}")
             except Exception:
                 return self._send(400, json.dumps({"error": "malformed JSON body"}))
             if not isinstance(payload, dict):
@@ -402,4 +465,7 @@ if __name__ == "__main__":
         print(f"invalid PORT {raw_port!r}: expected an integer 1..65535", file=sys.stderr)
         raise SystemExit(2)
     print(f"Disagreement Engine on http://127.0.0.1:{port} mode={os.environ.get('ENGINE_MODE','mock').strip().lower()}")
-    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+    class Server(ThreadingHTTPServer):
+        request_queue_size = 64    # accept backlog; the default of 5 drops bursts
+
+    Server(("127.0.0.1", port), H).serve_forever()
