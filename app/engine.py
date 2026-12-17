@@ -178,7 +178,7 @@ def _safe_token(v):
     return iv if iv >= 0 else None
 
 def _mock_call(model, claim):
-    """Deterministic split: hash(claim+model) picks a verdict, so demos show
+    """Deterministic split: sha256(claim + "|" + model) picks a verdict, so demos show
     real disagreement + escalation without any API key or spend."""
     t0 = time.time()
     h = int(hashlib.sha256((claim + "|" + model).encode()).hexdigest()[:8], 16)

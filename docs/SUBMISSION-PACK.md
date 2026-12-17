@@ -173,7 +173,7 @@ Nexus dashboard proof screenshot.
 >   (`PRICES` holds a placeholder default). Tokens are `null` (shown "—")
 >   when the API returns no usable `usage`; a failed call likewise
 >   records null tokens/cost, so totals show "—" instead of a false $0.
-> - Mock mode is hash-seeded (`hash(claim+model)`), deterministic and
+> - Mock mode is hash-seeded (`hashlib.sha256(claim + "|" + model)`), deterministic and
 >   offline. Its splits/consensus prove flow shape only — never a
 >   measured split rate. The §8 mock table splits 9 of 10 claims by
 >   construction and must not be quoted as Nexus behavior.
@@ -235,7 +235,7 @@ Expected (mock defaults; booleans, never any secret value):
 python3 app/cli.py "The Eiffel Tower was completed in 1889."
 ```
 
-Expected key fields (mock verdicts are deterministic; latency varies):
+The CLI prints one JSON document; its key fields are (mock verdicts are deterministic; latency varies):
 
 ```text
 mode: mock
