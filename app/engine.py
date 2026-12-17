@@ -20,6 +20,11 @@ VERDICTS = ("supported", "refuted", "uncertain")
 # Replace with Nexus dashboard pricing at kickoff; ledger marks cost estimated.
 PRICES = {"default": (0.20, 0.80)}
 
+# Defensive bounds for one Nexus call (a verdict reply is a few hundred bytes).
+MAX_RESPONSE_BYTES = 1_048_576  # most upstream body we will buffer
+MAX_PARSE_CHARS = 200_000       # most model text the JSON salvage scan will walk
+MAX_PARSE_CANDIDATES = 1000     # most '{' offsets the salvage scan will try
+
 _HISTORY_LOCK = threading.Lock()
 
 def _models():
@@ -113,6 +118,10 @@ def _as_text(text):
 def _extract_obj(text):
     if not text:
         return None
+    # A hostile or broken upstream can return megabytes of brace soup; the
+    # salvage scan below is linear in the number of '{' offsets it retries, so
+    # both the text and the retry count are capped (a real reply is tiny).
+    text = text[:MAX_PARSE_CHARS]
     try:
         d = json.loads(text.strip())
         if isinstance(d, dict):
@@ -121,9 +130,13 @@ def _extract_obj(text):
         pass
     dec = json.JSONDecoder()
     first = None
+    tried = 0
     for i, ch in enumerate(text):
         if ch != "{":
             continue
+        if tried >= MAX_PARSE_CANDIDATES:
+            break
+        tried += 1
         try:
             d, _ = dec.raw_decode(text[i:])
         except Exception:
@@ -191,6 +204,63 @@ def _mock_call(model, claim):
             "tokens_in": tin, "tokens_out": tout, "attempts": 1,
             "cost_usd_est": estimate_cost(model, tin, tout), "mode": "mock"}
 
+class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never hand the bearer key to another host.
+
+    urllib's stock handler follows a 301/302/303 on POST and copies every
+    request header, Authorization included, to the redirect target — so one
+    redirect from a misconfigured, proxied or hostile endpoint hands the
+    Nexus key to another host (and replays the call as a bodyless GET).
+    Only a same-scheme, same-host:port, method-preserving redirect (307/308)
+    is followed, re-sending the identical POST; anything else is surfaced as
+    a failed call.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(newurl)
+        if (new.scheme.lower(), new.netloc.lower()) != (old.scheme.lower(), old.netloc.lower()):
+            raise urllib.error.HTTPError(
+                req.full_url, code,
+                f"refusing cross-host redirect to {new.scheme}://{new.netloc}", headers, fp)
+        if code not in (307, 308):
+            raise urllib.error.HTTPError(
+                req.full_url, code,
+                f"refusing redirect that would replay the POST as a bodyless GET "
+                f"(HTTP {code})", headers, fp)
+        return urllib.request.Request(
+            newurl, data=req.data, headers=dict(req.headers),
+            origin_req_host=req.origin_req_host, method=req.get_method())
+
+
+def _read_capped(resp, limit, deadline):
+    """Buffer at most `limit` bytes of a response body within a wall-clock budget.
+
+    `read1` returns after one underlying read, so the deadline is enforced
+    between chunks: an upstream that drips body bytes just under the socket
+    timeout cannot hold the worker thread for the whole drip, and an
+    oversized body is refused instead of buffered. (The header phase is
+    still bounded only by the socket timeout.)
+    """
+    chunks, total = [], 0
+    while True:
+        if time.time() > deadline:
+            raise TimeoutError("Nexus response body exceeded the per-attempt time budget")
+        chunk = resp.read1(min(65536, limit + 1 - total))
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > limit:
+            raise ValueError(f"Nexus response body exceeded {limit} bytes")
+
+
+def _redact(text):
+    """Keep the configured key out of results, the ledger, history and logs."""
+    key = os.environ.get("NEXUS_API_KEY", "").strip()
+    return text.replace(key, "[redacted]") if key else text
+
+
 def _nexus_call(model, claim, extra=""):
     base = os.environ["NEXUS_BASE_URL"].strip().rstrip("/")
     # Accept a dashboard value pasted either as the OpenAI-compatible base
@@ -201,7 +271,10 @@ def _nexus_call(model, claim, extra=""):
     key = os.environ["NEXUS_API_KEY"].strip()
     timeout = _timeout_s()
     t0 = time.time()
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler())
+    # ProxyHandler() with no argument reads http_proxy/https_proxy from the
+    # environment, which would hand the bearer key to whatever proxy is
+    # configured; an empty mapping disables proxies for these calls.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameHostRedirectHandler)
     d = None
     attempts_used = 0
     for attempt in range(3):  # 429/503 = shed/rate-limit: backoff, then surface
@@ -213,7 +286,8 @@ def _nexus_call(model, claim, extra=""):
             "User-Agent": "Mozilla/5.0 disagreement-engine"})
         try:
             with opener.open(req, timeout=timeout) as r:
-                d = json.loads(r.read())
+                raw = _read_capped(r, MAX_RESPONSE_BYTES, time.time() + timeout)
+            d = json.loads(raw)
             break
         except urllib.error.HTTPError as e:
             e._attempts = attempts_used
@@ -258,7 +332,7 @@ def _call(model, claim, mode, extra=""):
                 "evidence": f"call failed: {type(e).__name__}", "source_hint": "",
                 "parse_ok": False, "attempts": getattr(e, "_attempts", 1),
                 "latency_ms": int((time.time() - t0) * 1000), "tokens_in": None, "tokens_out": None,
-                "cost_usd_est": None, "mode": mode, "error": str(e)[:200]}
+                "cost_usd_est": None, "mode": mode, "error": _redact(str(e))[:200]}
 
 def config_status():
     """Non-secret Nexus wiring status for UI/health. Never returns the key."""
