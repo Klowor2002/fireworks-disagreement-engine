@@ -2,7 +2,7 @@
 import json, os, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
-from engine import config_status, read_history, run_panel
+from engine import config_status, panel_health, read_history, run_panel
 
 PAGE = """<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
@@ -136,6 +136,22 @@ th:first-child,td:first-child{text-align:left}
 td{padding:11px 20px;border-bottom:1px solid #1b1e26;text-align:right;font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 td:first-child{color:var(--text)}
 tr.total td{border-bottom:0;color:var(--text);font-weight:650;background:rgba(255,255,255,.02)}
+/* call failures + run-level banners: a failed model must never read as a verdict */
+.card.call-error{border-color:rgba(251,113,133,.45);background:linear-gradient(180deg,rgba(251,113,133,.07),var(--panel))}
+.card.call-error .pill{color:var(--refuted)}
+.card.call-error .evidence{color:#fda4af}
+.errline{font-family:var(--mono);font-size:11px;color:#fda4af;display:flex;flex-wrap:wrap;gap:6px 12px;
+ border-top:1px solid rgba(251,113,133,.25);padding-top:10px}
+.errline b{color:#fecdd3;font-weight:600}
+.banner{border-radius:var(--radius);padding:13px 16px;font-size:13.5px;margin:0 0 12px;line-height:1.5}
+.banner b{font-weight:650}
+.banner.warn{border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.08);color:#fde68a}
+.banner.fail{border:1px solid rgba(251,113,133,.5);background:rgba(251,113,133,.1);color:#fecdd3}
+.banner.fail code,.banner.warn code{font-family:var(--mono);font-size:12px}
+.errtable{width:100%;min-width:520px;border-collapse:collapse;margin-top:10px;font-size:12.5px}
+.errtable th{text-align:left;padding:7px 12px;border-bottom:1px solid rgba(251,113,133,.3);color:#fda4af}
+.errtable td{text-align:left;padding:7px 12px;border-bottom:1px solid rgba(251,113,133,.16);
+ font-family:var(--mono);color:#fecdd3;vertical-align:top;overflow-wrap:anywhere}
 /* empty / loading / error */
 .empty{border:1px dashed var(--line2);border-radius:18px;padding:34px 28px;text-align:center;color:var(--muted)}
 .empty .seats{display:flex;justify-content:center;gap:10px;margin-bottom:16px}
@@ -237,6 +253,51 @@ $('export').onclick=()=>{if(!lastResult)return;
 const pct=x=>Math.round(x*100)+'%';
 const money=x=>x==null?'—':'$'+Number(x).toFixed(6).replace(/0+$/,'').replace(/\\.$/,'.0');
 const AVA=['#ffa25e','#7dd3fc','#c4b5fd','#fda4af'];
+// ---- call-failure rendering (a failed model must never read as a verdict) ----
+const KIND_LABEL={auth:'auth rejected',rate_limited:'rate limited',timeout:'timed out',
+ network:'network error',protocol:'bad response',server:'provider error',
+ not_found:'model/endpoint not found',payment:'payment required',http:'HTTP error',
+ unparsed:'unparsed reply',unknown:'call failed'};
+const KIND_FIX={auth:'Check NEXUS_API_KEY (401/403: key rejected or lacks access).',
+ rate_limited:'429: provider rate limit. Retry after the wait; consider fewer parallel claims.',
+ timeout:'No answer within NEXUS_TIMEOUT_S. Raise it (max 120) or check the endpoint.',
+ not_found:'404: model id or base URL is wrong. Check NEXUS_MODELS / NEXUS_BASE_URL.',
+ payment:'402: account/billing state on the provider side.',
+ server:'5xx from the provider. Retried with backoff; try again shortly.',
+ protocol:'The endpoint answered with something that is not a chat completion.',
+ network:'Could not reach the endpoint. Check NEXUS_BASE_URL and connectivity.'};
+const kindOf=p=>(p&&p.error_kind)||(p&&p.parse_ok===false?'unparsed':'unknown');
+const isFailed=p=>!!(p&&(p.error||p.parse_ok===false));
+const fmtRetryAfter=s=>s==null?'':(Number(s)>=1?Math.round(Number(s))+'s':Number(s).toFixed(2)+'s');
+function errLine(p){
+ const bits=[];
+ bits.push(`<b>${esc(KIND_LABEL[kindOf(p)]||kindOf(p))}</b>`);
+ if(p.error_status!=null)bits.push('HTTP '+esc(p.error_status));
+ if(p.attempts>1)bits.push(p.attempts+' attempts');
+ if(p.error_retry_after_s!=null)bits.push('retry-after '+esc(fmtRetryAfter(p.error_retry_after_s)));
+ if(p.error_detail)bits.push(esc(p.error_detail));
+ if(!p.error_detail&&p.error)bits.push(esc(String(p.error).slice(0,160)));
+ return `<div class=errline>${bits.map(b=>`<span>${b}</span>`).join('')}</div>`;}
+function runBanner(d){
+ const h=d.health||{};const failed=Number(h.failed||0),calls=Number(h.calls||0);
+ const out=[];
+ if(d.fallback_mode==='mock')
+  out.push(`<div class="banner warn" role=alert><b>MOCK FALLBACK — no live Nexus verdict.</b>
+   Nexus calls failed (${esc(d.fallback_reason||'see cards')}), so this panel was re-run offline in mock mode.
+   These verdicts are <b>not</b> live model output and are excluded from usage proof.
+   Fix the wiring and re-run for a live panel.</div>`);
+ if(failed>0){
+  const all=!!h.all_failed;
+  out.push(`<div class="banner ${all?'fail':'warn'}" role=alert>
+   <b>${all?'No live verdict: every model call failed.':failed+' of '+calls+' model calls failed.'}</b>
+   ${all?'This panel is unusable as evidence — the uncertain entries below are errors, not model opinions.'
+        :'Surviving verdicts still stand; failed cards are marked and are not counted as votes.'}
+   <div class=ledger-scroll><table class=errtable><tr><th>Model</th><th>Failure</th><th>Attempts</th><th>Fix</th></tr>
+   ${(d.panel||[]).concat(d.escalation?[d.escalation]:[]).filter(isFailed).map(p=>
+     `<tr><td>${esc(p.model)}</td><td>${esc(KIND_LABEL[kindOf(p)]||kindOf(p))}${p.error_status!=null?' · HTTP '+esc(p.error_status):''}</td>
+      <td>${esc(p.attempts??1)}</td><td>${esc(KIND_FIX[kindOf(p)]||'See server logs / .env.example.')}</td></tr>`).join('')}
+   </table></div></div>`);}
+ return out.join('');}
 function emptyState(models){
  out.innerHTML=`<div class=empty><div class=seats>${models.map((m,i)=>
   `<div class=seat title="${esc(m)}">${esc(m.replace(/^model-/,'').slice(0,2).toUpperCase())}</div>`).join('')}</div>
@@ -249,26 +310,30 @@ async function loadConfig(){
   $('mode-badge').classList.toggle('live',live);
   $('mode').textContent=live?'NEXUS · LIVE':c.mode==='nexus'?'NEXUS NOT CONFIGURED':c.mode==='mock'?'MOCK · OFFLINE DEMO':'CONFIG ERROR';
   if(problems.length)$('honesty').textContent='Configuration problem ('+c.mode+'): '+problems.join('; ')+'. See .env.example.';
+  else if(c.mode==='nexus'&&c.nexus_fallback==='mock')$('honesty').textContent='Live Nexus calls, but NEXUS_FALLBACK=mock: if a call fails the panel re-runs offline and is labeled MOCK FALLBACK (never live). Evidence is model-provided, not retrieved; costs are estimates.';
   else if(live)$('honesty').textContent='Live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates until Nexus pricing is wired.';
   else $('honesty').textContent='Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates.';
   if(!lastResult)emptyState(c.panel_models||['model-a','model-b','model-c']);
  }catch(e){$('mode').textContent='MODE UNKNOWN';$('honesty').textContent='Mode unknown (config fetch failed). Treat any verdict shown before this loads as unlabelled and re-check; the server defaults to mock mode.';if(!lastResult)out.innerHTML=`<div class=error><b>Mode unknown — configuration could not be loaded.</b> The panel's mode (mock vs live Nexus) is unverified, so no verdict from this page can be trusted yet. Reload the page; if this persists, the server is not answering /api/config.</div>`;}}
 function panelCard(p,i,dissentSet){
+ const failed=isFailed(p);
  const dissent=dissentSet&&dissentSet.has(p.model+'|'+p.verdict);
- return `<article class="card${dissent?' is-dissent':''}">
+ return `<article class="card${dissent?' is-dissent':''}${failed?' call-error':''}">
   <div class=card-top>
    <div class=avatar style="background:${AVA[i%AVA.length]}">${esc(p.model.replace(/^model-/,'').slice(0,2).toUpperCase())}</div>
    <div><div class=model>${esc(p.model)}</div>
    ${p.routed_model&&p.routed_model!==p.model?`<div class=routed>routed → ${esc(p.routed_model)}</div>`:''}</div>
-   <span class="pill ${esc(p.verdict)}">${esc(p.verdict)}</span></div>
+   <span class="pill ${failed?'refuted':esc(p.verdict)}">${failed?'call failed':esc(p.verdict)}</span></div>
   <div class=conf-row><div class=meter><i class="bg-${esc(p.verdict)}" style="width:${pct(p.confidence)}"></i></div>
    <span>${pct(p.confidence)} conf.</span></div>
   <p class=evidence>${esc(p.evidence)}</p>
+  ${failed?errLine(p):''}
   <div class=card-meta><span><b>${p.latency_ms} ms</b></span>
    <span>${p.tokens_in??'—'}→${p.tokens_out??'—'} tok</span><span>${money(p.cost_usd_est)} est.</span>
    ${p.attempts>1?`<span>${p.attempts} attempts</span>`:''}
-   ${p.parse_ok===false?'<span class=uncertain>unparsed reply</span>':''}
-   ${dissent?'<span class=uncertain>dissenting</span>':''}</div></article>`;}
+   ${failed?'':(p.parse_ok===false?'<span class=uncertain>unparsed reply</span>':'')}
+   ${p.fallback_from?`<span class=uncertain>mock fallback (not live)</span>`:''}
+   ${dissent&&!failed?'<span class=uncertain>dissenting</span>':''}</div></article>`;}
 async function run(){
  const claim=claimEl.value.trim();
  if(!claim){$('hint').hidden=false;claimEl.focus();return;}
@@ -279,16 +344,30 @@ async function run(){
  try{
   const r=await fetch('/api/verdict',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({claim})});
-  const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  const d=await r.json();if(!r.ok){
+   // 502 = every model call failed: render the per-call diagnostics the
+   // server attached instead of a bare error string, so the page says which
+   // model failed and what to fix.
+   if(d&&d.error&&d.health&&Array.isArray(d.panel))throw Object.assign(new Error(d.error),{payload:d});
+   throw new Error(d.error||('HTTP '+r.status));}
   lastResult=d;$('export').disabled=false;
-  const dissent=d.dissent&&d.dissent.length
-   ?`<div class=dissent><b>Panel minority preserved:</b> ${d.dissent.map(p=>esc(p.model)+' said '+esc(p.verdict)).join('; ')} — kept on the record, not averaged away.</div>`
-   :`<div class=dissent>No dissent — the panel spoke with one voice.</div>`;
+  // A failed call is not a vote: list only real dissents, and say plainly when
+  // the minority line would otherwise be made of error entries.
+  const realDissent=(d.dissent||[]).filter(p=>!isFailed(p));
+  const failedCount=(d.panel||[]).concat(d.escalation?[d.escalation]:[]).filter(isFailed).length;
+  const dissent=realDissent.length
+   ?`<div class=dissent><b>Panel minority preserved:</b> ${realDissent.map(p=>esc(p.model)+' said '+esc(p.verdict)).join('; ')} — kept on the record, not averaged away.${failedCount?` <span class=uncertain>(${failedCount} failed call${failedCount>1?'s':''} excluded — not votes.)</span>`:''}</div>`
+   :failedCount
+     ?`<div class=dissent><b>No dissent among the answered models.</b> <span class=uncertain>${failedCount} failed call${failedCount>1?'s':''} excluded — an error is not a vote.</span></div>`
+     :`<div class=dissent>No dissent — the panel spoke with one voice.</div>`;
   const dissentSet=new Set((d.dissent||[]).map(p=>p.model+'|'+p.verdict));
-  const modeBanner=d.mode==='mock'
+  const modeBanner=d.fallback_mode==='mock'
+   ?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>MOCK FALLBACK verdict:</b> the Nexus calls failed, so this panel was re-run offline — <b>not</b> a live Nexus model call. Costs are estimates.</div>`
+   :d.mode==='mock'
    ?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>MOCK verdict:</b> deterministic offline demo — not a live Nexus model call. Costs are estimates.</div>`
    :d.mode==='nexus'?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>NEXUS verdict:</b> live call — evidence is model-provided, not retrieved.</div>`:'';
   out.innerHTML=`
+   ${runBanner(d)}
    <p class=section-label>Verdict of record</p>
    <section class=final>
     ${modeBanner}
@@ -309,14 +388,23 @@ async function run(){
      <p>${esc(d.escalation.evidence)}</p></section>`:''}
    <section class=ledger>
     <div class=ledger-head><h3>Cost &amp; latency ledger</h3>
-     <span>${esc(d.mode||'')} · ${d.ledger.calls} calls · ${esc(d.evidence_label||'model-provided evidence')} · estimates until Nexus pricing is wired</span></div>
+     <span>${esc(d.mode||'')}${d.fallback_mode==='mock'?' · MOCK FALLBACK (not live)':''} · ${d.ledger.calls} calls · ${esc(d.evidence_label||'model-provided evidence')} · estimates until Nexus pricing is wired</span></div>
     <div class=ledger-scroll><table><tr><th>Model</th><th>Routed</th><th>Attempts</th><th>Latency</th><th>Tokens in/out</th><th>Cost est.</th></tr>
     ${d.ledger.per_model.map(p=>`<tr><td>${esc(p.model)}</td><td>${esc(p.routed_model||'not_returned')}</td><td>${p.attempts??1}</td><td>${p.latency_ms} ms</td>
       <td>${p.tokens_in??'—'} / ${p.tokens_out??'—'}</td><td>${money(p.cost_usd_est)}</td></tr>`).join('')}
     <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td><td></td><td></td>
       <td>${money(d.ledger.cost_usd_est)}</td></tr></table></div></section>`;
   out.scrollIntoView({behavior:'smooth',block:'start'});
- }catch(e){lastResult=null;$('export').disabled=true;out.innerHTML=`<div class=error>Panel could not convene: ${esc(e.message)}. Check the server is running, then try again.</div>`;}
+ }catch(e){lastResult=null;$('export').disabled=true;
+  if(e&&e.payload){const d=e.payload;
+   out.innerHTML=`${runBanner(d)}
+    <div class=error><b>Panel could not convene: ${esc(e.message)}.</b>
+     No live verdict was produced, so none is shown. Fix the wiring named above and re-run —
+     the engine never substitutes mock verdicts unless NEXUS_FALLBACK=mock is set explicitly.</div>`;
+  }else{
+   out.innerHTML=`<div class=error><b>Panel could not convene:</b> ${esc(e.message)}.
+    Check the server is running and that the claim is plain text, then try again.</div>`;}
+ }
  finally{$('go').disabled=false;$('go').firstChild.textContent='Convene the panel ';}
 }
 $('go').onclick=run;
@@ -388,6 +476,26 @@ class H(BaseHTTPRequestHandler):
                 return self._send(400, json.dumps({"error": str(e)[:200]}))
             except Exception:
                 return self._send(500, json.dumps({"error": "internal error"}))
+            health = result.get("health") or panel_health(result)
+            # Never a 200 for a run with no usable verdict: an all-failed nexus
+            # panel used to return HTTP 200 with three uncertain entries and
+            # agreement 1.0, which reads as a real unanimous result to any
+            # client, ledger export or judge. It is a gateway failure, so it
+            # is a 502 with the per-call diagnostics attached. Partial
+            # failures stay 200 (surviving verdicts are real) and carry
+            # health.failed so callers can tell them apart.
+            if health.get("all_failed"):
+                return self._send(502, json.dumps({
+                    "error": "every model call failed; no live verdict",
+                    "mode": result.get("mode"),
+                    "claim": result.get("claim"),
+                    "health": health,
+                    "panel": result.get("panel"),
+                    "escalation": result.get("escalation"),
+                    "fallback_mode": result.get("fallback_mode"),
+                    "fallback_reason": result.get("fallback_reason"),
+                    "ledger": result.get("ledger"),
+                }))
             self._send(200, json.dumps(result))
         finally:
             PANELS_IN_FLIGHT.release()

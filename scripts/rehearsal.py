@@ -49,13 +49,15 @@ CLAIMS = [
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 # Per-claim request budget. A Nexus claim runs two sequential phases (the
-# parallel panel, then the adjudicator on conflict); each engine call allows
-# NEXUS_TIMEOUT_S (max 120) per attempt and up to 3 attempts on 429/503 with
-# 1.5s+3s backoff. The worst legal claim is therefore about
-# 2 * (3*120 + 4.5) ~= 729s, so the Nexus default is 750s; --timeout
+# parallel panel, then the adjudicator on conflict). The worst legal claim is
+# bounded by the engine's own policy (app/engine.py), not by a hand-copied
+# formula: NEXUS_MAX_ATTEMPTS (max 5) x NEXUS_TIMEOUT_S (max 120) per phase,
+# plus up to (attempts-1) waits of at most MAX_RETRY_AFTER_S each (a Retry-After
+# header is honored, clamped to that cap), x 2 phases. That bound is
+# 2 * (5*120 + 4*30) = 1440s, so the Nexus default is 1500s; --timeout
 # overrides. Mock answers in <1s, so 30s is ample there.
 MOCK_REQUEST_TIMEOUT_S = 30
-NEXUS_REQUEST_TIMEOUT_S = 750
+NEXUS_REQUEST_TIMEOUT_S = 1500
 # Back-compat alias: scripts/calibration.py (stacked above this harness)
 # still reads the pre-split name for its per-claim budget.
 _REQUEST_TIMEOUT_S = NEXUS_REQUEST_TIMEOUT_S
@@ -66,8 +68,24 @@ def _http(method, url, payload=None, timeout=10):
     req = urllib.request.Request(url, data=data, method=method, headers={})
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with _OPENER.open(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    try:
+        with _OPENER.open(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        # /api/verdict answers 502 when EVERY model call failed, with the
+        # per-call diagnostics as its JSON body. Return that payload (tagged
+        # with _http_status) so the record names which model failed and why,
+        # instead of collapsing the claim into a bare "HTTP 502" row. Any
+        # other HTTP error still raises.
+        if e.code == 502:
+            try:
+                doc = json.loads(e.read().decode("utf-8"))
+            except Exception:
+                raise
+            if isinstance(doc, dict) and isinstance(doc.get("panel"), list):
+                doc["_http_status"] = 502
+                return doc
+        raise
 
 
 def _free_port():
@@ -101,9 +119,13 @@ def _call_record(p):
 
 def _failed_calls(panel, escalation):
     entries = list(panel) + ([escalation] if escalation else [])
+    # parse failures, provider errors, AND mock-fallback substitutions all
+    # count as failed calls: a fallback entry is not a live answer.
     return [{"model": p.get("model"), "verdict": p.get("verdict"),
-             "parse_ok": p.get("parse_ok"), "error": p.get("error")}
-            for p in entries if p.get("parse_ok") is False or p.get("error")]
+             "parse_ok": p.get("parse_ok"), "error": p.get("error"),
+             "fallback_from": p.get("fallback_from")}
+            for p in entries
+            if p.get("parse_ok") is False or p.get("error") or p.get("fallback_from")]
 
 
 def run_claims(base_url, timeout):
@@ -126,10 +148,13 @@ def run_claims(base_url, timeout):
         failed = _failed_calls(panel, escalation)
         if failed:
             failures += 1
+        # 502 = the server refused to present a verdict at all (every call
+        # failed); there is no final_verdict to print.
+        no_verdict = r.get("_http_status") == 502
         records.append({
             "claim": r.get("claim", claim),
             "mode": r.get("mode"),
-            "verdict": r.get("final_verdict"),
+            "verdict": "no verdict" if no_verdict else r.get("final_verdict"),
             "final_confidence": r.get("final_confidence"),
             "agreement": r.get("agreement"),
             "counts": r.get("counts"),
@@ -231,8 +256,8 @@ def main(argv=None):
                     help="reuse an already-running server instead of spawning one")
     ap.add_argument("--port", type=int, default=None, help="port for the spawned server")
     ap.add_argument("--timeout", type=int, default=None,
-                    help="per-claim request budget seconds (default: 750 nexus / 30 mock; "
-                         "must cover panel + adjudicator phases and 429/503 retries)")
+                    help="per-claim request budget seconds (default: 1500 nexus / 30 mock; "
+                         "must cover panel + adjudicator phases and 429/5xx retries)")
     ap.add_argument("--history", default=None,
                     help="ENGINE_HISTORY path for the spawned server (default: temp file)")
     ap.add_argument("--out", default=None, help="also write the human report to this path")
@@ -265,6 +290,12 @@ def main(argv=None):
                       "refusing to emit a mislabeled table",
                       file=sys.stderr)
                 return 2
+            if config.get("mode") == "nexus" and config.get("nexus_fallback") == "mock":
+                print("error: server mode is nexus with NEXUS_FALLBACK=mock; a failed call "
+                      "would be silently replaced by an offline mock verdict, so this "
+                      "harness refuses to emit a table that could read as live splits",
+                      file=sys.stderr)
+                return 2
         else:
             mode = a.mode or "mock"
             port = a.port or _free_port()
@@ -293,6 +324,11 @@ def main(argv=None):
                 print("error: spawned server mode is nexus but Nexus is not configured "
                       f"(missing: {', '.join(config.get('missing_nexus_vars') or [])}); "
                       "refusing to emit a mislabeled table",
+                      file=sys.stderr)
+                return 2
+            if mode == "nexus" and config.get("nexus_fallback") == "mock":
+                print("error: spawned server mode is nexus with NEXUS_FALLBACK=mock; "
+                      "refusing to emit a table that could read as live splits",
                       file=sys.stderr)
                 return 2
         effective_mode = a.mode or config.get("mode")

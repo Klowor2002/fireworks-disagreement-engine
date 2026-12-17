@@ -29,24 +29,61 @@
 - Optional booster: 5 invited friends registered = Ultra-fast access Day 0;
   20 = also one $1,000 raffle entry. Optional, no judging points.
 
-## Integration shape (built now, wired at coupon arrival)
+## Integration shape (hardened 17 Dec 2026 — PR "nexus wiring hardening")
 - Code is env-configured OpenAI-compatible: `ENGINE_MODE=nexus`,
-  `NEXUS_BASE_URL`, `NEXUS_API_KEY`, `NEXUS_MODELS` (exactly 3 distinct
-  open-weight panel ids — enforced with a friendly error otherwise),
-  `NEXUS_ESCALATION_MODEL`, optional `NEXUS_TIMEOUT_S` (default 60, 1–120).
+  `NEXUS_BASE_URL`, `NEXUS_API_KEY`, optional `NEXUS_MODELS` (exactly 3
+  distinct panel ids — enforced with a friendly error otherwise),
+  `NEXUS_ESCALATION_MODEL`, `NEXUS_TIMEOUT_S` (default 60, 1–120),
+  `NEXUS_MAX_ATTEMPTS` (default 3, 1–5), `NEXUS_FALLBACK` (`off`|`mock`).
   See ../.env.example. The server does NOT auto-load `.env`: source it
   (`set -a; . ./.env; set +a`) or export the vars. Key never committed/logged;
-  `/api/config` + `cli.py --config` show wiring booleans, model names,
-  `missing_nexus_vars` and `config_problems` — never the key value.
-- `_nexus_call` posts `{base}/chat/completions` (a pasted full endpoint
-  ending `/chat/completions` is de-duplicated so the suffix is never
-  doubled; fresh request per attempt,
-  `NEXUS_TIMEOUT_S` per attempt), retries 429/503 up to 3 attempts with
-  backoff (1.5s, 3s), records usage tokens + `routed_model` (model field returned by
-  the API; `not_returned` when absent) per call into the ledger, plus the
-  attempt count. Tokens/cost are `null` (shown "—") when the API returns no
-  usable `usage`, never a fabricated 0 — that ledger + history.jsonl is the
-  demo-side evidence matching the private Nexus usage-proof screenshot.
+  `/api/config` + `cli.py --config` show wiring booleans, model names, the
+  model-id source (`env` / `default-nexus` / `default-mock`), the retry policy,
+  `missing_nexus_vars` and `config_problems` — never the key value and never
+  the base URL (a URL can embed a token; only a boolean is reported).
+- **Env handling.** Values are normalized: surrounding quotes, stray
+  whitespace and a pasted `Bearer ` prefix are stripped (a bare `Bearer`
+  counts as unset). A key containing a character that cannot legally sit in an
+  HTTP header fails at preflight with a fixable message. `NEXUS_BASE_URL`
+  must be `https` for a non-local host — the bearer token is never sent in
+  cleartext (plaintext http is allowed for loopback only).
+- **Model ids.** Unset `NEXUS_MODELS`/`NEXUS_ESCALATION_MODEL` default, in
+  nexus mode, to real documented Fireworks ids: panel `glm-latest`,
+  `deepseek-flash-latest`, `minimax-latest`; adjudicator `kimi-latest`
+  (docs.fireworks.ai/nexus/open-models; the public catalog at
+  `GET /v1/serverless/models` mirrors them). They are version-tracking
+  aliases, not pinned snapshots; availability on the account is never assumed
+  — an unavailable id surfaces as a visible `not_found` error entry. Mock mode
+  keeps the `model-a/b/c` placeholders because the mock panel is hash-seeded
+  by (claim|model) and the calibration expectations depend on those names.
+  The requested id is what goes on the wire; `routed_model` is only ever the
+  id the API returned (`not_returned` when absent), never a copy.
+- **Timeout / retry.** `NEXUS_TIMEOUT_S` bounds one attempt.
+  `_nexus_call` posts `{base}/chat/completions` (a pasted full endpoint is
+  de-duplicated), fresh request per attempt, and retries only
+  `429/500/502/503/504` (Fireworks guides/reliability) with exponential
+  backoff + jitter; `Retry-After` (delta-seconds or HTTP-date) on 429/503 is
+  honored and clamped to 30s, with the clamp reported in the error entry.
+  `401/403/404/400/402` are terminal — a rejected key is never retried. A
+  response larger than 1 MiB and a non-JSON 200 body are protocol errors, not
+  verdicts. A client-side timeout surfaces as `error_kind: "timeout"`, never
+  as an uncertain verdict.
+- **Never a silent fallback.** Every failed call is a visible error entry
+  (`error_kind`, `error_status`, attempts, retryable, `error_detail` = the
+  provider's own non-secret message, null tokens/cost — never a fabricated 0).
+  A partial failure keeps the surviving live verdicts (HTTP 200 +
+  `health.failed`); a run where **every** call failed returns **HTTP 502** with
+  the per-call diagnostics, because three uncertain fallbacks at
+  `agreement 1.0` otherwise read as a real unanimous verdict. The only
+  automatic fallback is explicit: `NEXUS_FALLBACK=mock` re-runs the panel
+  offline and labels it `fallback_mode: "mock"` + `fallback_from: "nexus"`
+  per entry + `fallback_errors`; `nexus_smoke.py`, `rehearsal.py` and
+  `calibration.py` all refuse to run while it is set, and a fallback entry is
+  counted as a failed call everywhere. Error strings are scrubbed of the key
+  as defense in depth.
+- Per call the ledger records usage tokens + `routed_model` + attempts. That
+  ledger + history.jsonl is the demo-side evidence matching the private Nexus
+  usage-proof screenshot.
 - ⚠️ UNVERIFIED until the parent wires the claimed pass (claimed by the
   owner 16 Dec) and dashboard/redemption docs confirm: exact Nexus base URL,
   model ids available under Nexus Auto open-weights-only, per-call pricing

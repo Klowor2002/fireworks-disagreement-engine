@@ -158,8 +158,20 @@ def build_record(spec, response):
     exp = spec_expected(spec)
     panel = response.get("panel") or []
     entries = list(panel) + ([response["escalation"]] if response.get("escalation") else [])
-    failed = [p for p in entries if not p.get("parse_ok") or "error" in p]
+    # A mock-fallback entry is a live failure by definition (NEXUS_FALLBACK=mock
+    # replaced a failed call with an offline verdict), so it is an error here.
+    failed = [p for p in entries
+              if not p.get("parse_ok") or "error" in p or p.get("fallback_from")]
     counts = response.get("counts") or {}
+    # /api/verdict answers 502 when every call failed: that payload is an
+    # error record, never a measurement, even if its counts happen to look
+    # like the expected class (three uncertain fallbacks read as agreement
+    # 1.0). Record the per-call failures so the table names the cause.
+    if response.get("_http_status") == 502:
+        counts = {"supported": 0, "refuted": 0, "uncertain": 0}
+        for p in panel:
+            if p.get("verdict") in counts:
+                counts[p["verdict"]] += 1
     if sum(counts.get(v, 0) for v in VERDICTS) != 3 and len(panel) == 3:
         counts = {v: sum(1 for p in panel if p.get("verdict") == v) for v in VERDICTS}
     escalated = bool(response.get("escalated"))
@@ -207,7 +219,8 @@ def build_record(spec, response):
             detail = "; ".join(
                 f"{p.get('model', '?')}={p.get('error') or 'unparsed reply'}" for p in failed)
             detail = detail.replace("|", "/").replace("\n", " ").replace("\r", " ")[:240]
-            record["error"] = f"{len(failed)}/{len(entries)} calls failed (error/unparsed): {detail}"
+            prefix = ("HTTP 502 no live verdict: " if response.get("_http_status") == 502 else "")
+            record["error"] = f"{prefix}{len(failed)}/{len(entries)} calls failed (error/unparsed): {detail}"
         else:
             record["error"] = "no panel entries returned (error/unparsed)"
     return record
@@ -372,6 +385,11 @@ def main(argv=None):
                       f"(missing: {', '.join(config.get('missing_nexus_vars') or [])}); "
                       "refusing to emit a mislabeled report", file=sys.stderr)
                 return 2
+            if config.get("mode") == "nexus" and config.get("nexus_fallback") == "mock":
+                print("error: server mode is nexus with NEXUS_FALLBACK=mock; a failed call "
+                      "would be replaced by an offline mock verdict, so this harness refuses "
+                      "to emit a report that could read as a live measurement", file=sys.stderr)
+                return 2
         else:
             mode = a.mode or "mock"
             port = a.port or rehearsal._free_port()
@@ -400,6 +418,11 @@ def main(argv=None):
                 print("error: spawned server mode is nexus but Nexus is not configured "
                       f"(missing: {', '.join(config.get('missing_nexus_vars') or [])}); "
                       "refusing to emit a mislabeled report", file=sys.stderr)
+                return 2
+            if mode == "nexus" and config.get("nexus_fallback") == "mock":
+                print("error: spawned server mode is nexus with NEXUS_FALLBACK=mock; "
+                      "refusing to emit a report that could read as a live measurement",
+                      file=sys.stderr)
                 return 2
         t0 = time.time()
         records, failures = run_claims(base_url)

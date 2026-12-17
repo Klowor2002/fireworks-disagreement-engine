@@ -58,9 +58,13 @@ cp .env.example .env && chmod 600 .env   # .env is gitignored; never commit it
 #     WITHOUT a trailing /chat/completions — code appends it exactly once;
 #     a pasted full endpoint (.../chat/completions) is de-duplicated>
 #   NEXUS_API_KEY=<key — local .env only, never printed by any script>
-#   NEXUS_MODELS=<exactly 3 distinct open-weight panel ids, comma-separated>
-#   NEXUS_ESCALATION_MODEL=<reasoning model id>
-#   NEXUS_TIMEOUT_S=60                     # optional, range 1-120
+#   NEXUS_MODELS=<exactly 3 distinct panel ids>   # optional: defaults to
+#       glm-latest,deepseek-flash-latest,minimax-latest (documented Fireworks
+#       "Latest" aliases) when left unset
+#   NEXUS_ESCALATION_MODEL=<reasoning model id>   # optional: default kimi-latest
+#   NEXUS_TIMEOUT_S=60                     # optional, range 1-120, per attempt
+#   NEXUS_MAX_ATTEMPTS=3                   # optional, range 1-5
+#   NEXUS_FALLBACK=off                     # 'mock' = labeled offline fallback
 set -a; . ./.env; set +a                  # server does NOT auto-load .env
 ```
 
@@ -198,4 +202,11 @@ Capture privately; upload only what the form asks for, redacted:
 | Tokens `null` / totals `—` | API returned no usable `usage`; never fabricated |
 | Rehearsal exit 2 on nexus server | Server not `ready_for_nexus`; fix §2–§3, no table is emitted |
 | Claim page asks for card/auto-renew | Owner-only step (§0, claimed 16 Dec) — agents never enter card details or accept auto-renew; parent continues at §2 with the dashboard values |
-| Smoke 404s on every row with a `.../chat/completions` path in the error | Base URL pasted as the full endpoint — code now de-duplicates the suffix, but the clean fix is the bare base (`.../v1`) per §2 |
+| Smoke 404s on every row with a `.../chat/completions` path in the error | Base URL pasted as the full endpoint — code de-duplicates the suffix, but the clean fix is the bare base (`.../v1`) per §2 |
+| Card shows `auth` / HTTP 401, attempts 1 | Key rejected. 401 is terminal by design (never retried). Re-paste the key from the dashboard; quotes, whitespace and a `Bearer ` prefix are stripped automatically, so a bare `Bearer` means the key itself is missing |
+| Card shows `rate_limited` / HTTP 429, attempts 3 | Provider rate limit (per account **and per model** — docs.fireworks.ai/serverless/rate-limits). `Retry-After` was honored and clamped to 30s; re-run, or lower concurrency. Retried 3× by default (`NEXUS_MAX_ATTEMPTS`) |
+| Card shows `timeout`, attempts N | No answer within `NEXUS_TIMEOUT_S`. Raise it (max 120) or check the endpoint; a client timeout is never shown as an "uncertain" verdict |
+| Card shows `not_found` / HTTP 404 | Model id or base URL is wrong. Unset `NEXUS_MODELS` to use the documented defaults (`glm-latest`, `deepseek-flash-latest`, `minimax-latest`; adjudicator `kimi-latest`) or fix the ids from the dashboard |
+| Card shows `network` | Could not reach the endpoint — check `NEXUS_BASE_URL` (must be `https` for a non-local host) and connectivity |
+| `/api/verdict` returns HTTP 502 | Every model call failed; the body carries per-call diagnostics (`health`, `panel`). This is deliberate: an all-failed panel must never look like a 200 unanimous result. Fix the wiring and re-run |
+| Result carries `fallback_mode: "mock"` | `NEXUS_FALLBACK=mock` was set and a call failed, so the panel was re-run offline. These are **not** live verdicts and are excluded from usage proof; smoke/rehearsal/calibration refuse to run in this state |
