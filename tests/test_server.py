@@ -51,6 +51,42 @@ def test_server_http():
         assert "checking mode" not in page
         assert "<noscript>" in page
         assert "MOCK verdict" in page  # per-result mock banner in JS template
+        # Audit regression (17 Dec): a broken JS string escape inside PAGE
+        # (a Python `\\'` emitted as `\'` into a JS single-quoted string)
+        # killed the whole page script while every substring assertion still
+        # passed. Parse the extracted script so that can never recur.
+        script = page.split("<script>", 1)[1].split("</script>", 1)[0]
+        try:
+            import shutil
+            node = shutil.which("node") or shutil.which("nodejs")
+        except Exception:
+            node = None
+        if node:
+            chk = subprocess.run(
+                [node, "--input-type=module", "-e",
+                 "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{"
+                 "new Function(s);console.log('JS_OK')})"],
+                input=script, capture_output=True, text=True, timeout=20)
+            assert chk.returncode == 0 and "JS_OK" in chk.stdout, \
+                f"page JavaScript does not parse: {chk.stderr[:400]}"
+        else:
+            # node-free fallback: no backslash-quote escape, and the template
+            # literals must be balanced.
+            import re as _re
+            assert not _re.search(r"(?<!\\)\\'|(?<!\\)\\\"", script), \
+                "invalid backslash-quote escape in page JavaScript"
+            assert script.count("`") % 2 == 0, "unbalanced template literal in page JS"
+        # Audit fix: the result card must say what the verdict number is and
+        # must not badge a model that AGREES with the verdict of record as a
+        # dissenter (dissent is computed from dissent_from_final).
+        assert "mean of the majority-side panel confidences" in page
+        assert "adjudicator confidence" in page
+        assert "Panel minority preserved" in page  # kept: scripted drives wait on it
+        assert "Verdict of record overrules the panel majority" in page
+        assert "No panel majority (1-1-1 tie)" in page
+        assert "dissent_from_final" in page
+        assert "nothing is routed" in page  # mock Routed-column disclosure
+        assert "never averaged" not in page
         assert 'rel=icon href="data:,"' in page  # no favicon 404 in judge devtools
         assert h.get("x-content-type-options") == "nosniff"
 

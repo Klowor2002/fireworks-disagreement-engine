@@ -1,7 +1,8 @@
 # Submission pack — Disagreement Engine (paste-ready)
 
 Copy-ready submission text for the Fireworks Ultra-fast Buildathon (Indie
-track; submit close 21 Dec 14:59 WIB via HackerSquad). Blocks marked
+track; submit via HackerSquad — **working deadline 21 Dec 11:59 WIB**, the
+earlier of the two published times, see README "Deadline conflict"). Blocks marked
 **PASTE** go into the submission form as-is. Anything in `[BRACKETS]` must
 be filled from verified facts at submit time — the Nexus Pass email
 **arrived** (owner-confirmed 15 Dec) and the owner **claimed the pass
@@ -30,6 +31,24 @@ split rate.
 (Alternates if a shorter title is needed: "Don't average the disagreement
 away" · "A verdict panel that shows its dissent".)
 
+**180-character cap (published 17 Dec):** the submission guide asks for "one
+project description of up to 180 characters". The one-liner above is **211
+characters** including spaces, so it does not fit as-is. Trimmed variants,
+measured:
+
+```text
+Paste any claim. Three open-weight models verdict it independently via Fireworks Nexus; splits escalate to a reasoning adjudicator and the dissent stays on the record, priced in a ledger.
+```
+
+That one is **187 characters** — still over. Use this instead (**159**, verified by `len()`):
+
+```text
+Paste any claim. Three open-weight models verdict it independently via Fireworks Nexus; splits escalate to an adjudicator, and the dissent stays on the record.
+```
+
+Count again after any edit — the three numbers above are literal `len()` results
+with the line breaks removed, not estimates.
+
 ## 2. Problem
 
 **PASTE:**
@@ -56,8 +75,11 @@ away" · "A verdict panel that shows its dissent".)
 >    claim independently, each returning
 >    `{verdict, confidence, evidence, source_hint}` in fixed JSON. No
 >    shared context, no anchoring on each other.
-> 2. Agreement score — majority verdict share plus an explicit dissent
->    list (every panel member off the majority verdict).
+> 2. Agreement score — majority verdict share plus two explicit dissent
+>    lists: the panel members off the panel majority, and — the one the UI
+>    marks `dissenting` — the members off the **verdict of record**, so an
+>    adjudicator that overrules the majority shows the overruled majority
+>    as the dissent. A 1-1-1 panel is reported as *no majority*.
 > 3. Escalation — only on a real conflict (supported AND refuted both
 >    present, including 1-1-1): a deeper reasoning model adjudicates with
 >    the full panel evidence. Its verdict is final; the dissent stays
@@ -65,8 +87,15 @@ away" · "A verdict panel that shows its dissent".)
 >    adjudicator call.
 > 4. Ledger — per-model latency, tokens in/out (from API `usage`; `null`,
 >    shown "—", when the API returns none), attempts, routed model as
->    reported by the API (`not_returned` when absent), and estimated USD
->    cost. `cost_is_estimated: true` until dashboard pricing is wired.
+>    reported by the API (`not_returned` when absent) plus
+>    `routed_model_source` (`api_response` live / `request` in mock, where
+>    the id is merely echoed / `not_returned`), and estimated USD cost.
+>    `cost_is_estimated: true` until dashboard pricing is wired.
+> 5. Confidence — the verdict card's headline number is the adjudicator's
+>    own confidence when escalation fired, otherwise the mean of the
+>    majority-side panel confidences; the card labels which one it is
+>    (`final_confidence_basis`). Per-model confidences and the panel range
+>    are always shown; the headline number is never presented as accuracy.
 >
 > Nexus is load-bearing in Nexus mode: multi-model routing plus
 > disagreement escalation is the product. Remove Nexus and there is no
@@ -78,11 +107,12 @@ away" · "A verdict panel that shows its dissent".)
 
 Escalation matrix (also in `app/engine.py`):
 
-| Panel | Agreement | Escalation | Final verdict |
-|-------|-----------|------------|---------------|
-| 3 same | 1.0 | no | majority verdict |
-| 2 + 1 uncertain | 0.67 | no | majority verdict, dissent noted |
-| supported + refuted present (2-1 or 1-1-1) | 0.67 / 0.33 | yes | adjudicator verdict, dissent preserved |
+| Panel | Agreement | Escalation | Final verdict | Dissent marked on screen |
+|-------|-----------|------------|---------------|--------------------------|
+| 3 same | 1.0 | no | majority verdict | none ("one voice") |
+| 2 + 1 uncertain | 0.67 | no | majority verdict | the 1 uncertain |
+| supported + refuted present, 2-1 | 0.67 | yes | adjudicator verdict | members off the adjudicator's verdict — the 1 if it agrees with the majority, the **2** if it overrules |
+| 1-1-1 | 0.33 (no majority) | yes | adjudicator verdict | the 2 members off the adjudicator's verdict; card says "No panel majority (1-1-1 tie)" |
 
 ## 4. Prior-work disclosure
 
@@ -162,9 +192,12 @@ Nexus dashboard proof screenshot.
 >   a model returns is stripped. Treat evidence as a claim about where to
 >   verify, not as verification.
 > - Confidence is uncalibrated and not comparable across models. Cards
->   show per-model confidence and a range, never a cross-model average
->   presented as accuracy. (In mock mode the adjudicator confidence is a
->   fixed rehearsal constant, 0.62.)
+>   show per-model confidence and the panel range. The verdict card's
+>   headline number is a **mean of the majority-side panel confidences**
+>   when no escalation fired (a cross-model average of the members on the
+>   winning side), and the adjudicator's own confidence when it did; the
+>   card labels which, and it is never presented as accuracy. (In mock mode
+>   the adjudicator confidence is a fixed rehearsal constant, 0.62.)
 > - The adjudicator sees the panel verdicts, so anchoring toward the
 >   majority is a known risk; preserved dissent is the mitigation, not a
 >   cure. Escalation fires only on supported+refuted conflict — a 2+1
@@ -173,10 +206,16 @@ Nexus dashboard proof screenshot.
 >   (`PRICES` holds a placeholder default). Tokens are `null` (shown "—")
 >   when the API returns no usable `usage`; a failed call likewise
 >   records null tokens/cost, so totals show "—" instead of a false $0.
-> - Mock mode is hash-seeded (`hash(claim+model)`), deterministic and
->   offline. Its splits/consensus prove flow shape only — never a
->   measured split rate. The §8 mock table splits 9 of 10 claims by
->   construction and must not be quoted as Nexus behavior.
+> - Mock mode is hash-seeded (`hashlib.sha256(claim + "|" + model)`),
+>   deterministic and offline. Its splits/consensus prove flow shape only —
+>   never a measured split rate. The §8 mock table splits 9 of 10 claims by
+>   construction and must not be quoted as Nexus behavior. In mock the
+>   ledger's `routed_model` echoes the requested id
+>   (`routed_model_source: "request"`); no model is routed.
+> - A model reply that is valid JSON but carries no usable `verdict` string
+>   is recorded as **unparsed** (`parse_ok: false`) and excluded from the
+>   smoke/harness pass criteria, so a router or response-shape change can
+>   never read as a clean all-uncertain consensus.
 > - Nexus specifics are unverified until the parent wires the claimed
 >   pass (claimed by the owner himself 16 Dec; key via secure card to
 >   the parent only) and the dashboard/docs confirm them: base URL, model ids, per-call pricing,
@@ -207,8 +246,9 @@ python3 tests/test_usage_proof.py  # expected last line: ALL USAGE-PROOF TESTS P
 python3 tests/test_calibration.py  # expected last line: ALL CALIBRATION TESTS PASS
 ```
 
-(13 engine test functions, 1 HTTP server test, 6 rehearsal tests,
-12 usage-proof tests, 9 calibration tests — run every file above.)
+(13 engine test functions, 1 HTTP server test, 7 rehearsal tests,
+12 usage-proof tests, 9 calibration tests = **42** — run every file above.
+There is no CI in this repo, so these five commands *are* the verification.)
 
 ### 7.2 CLI smoke (mock)
 
@@ -235,15 +275,18 @@ Expected (mock defaults; booleans, never any secret value):
 python3 app/cli.py "The Eiffel Tower was completed in 1889."
 ```
 
-Expected key fields (mock verdicts are deterministic; latency varies):
+The CLI prints one JSON document; its key fields are (mock verdicts are
+deterministic; latency varies):
 
 ```text
 mode: mock
-final_verdict: supported  final_confidence: 0.62
-agreement: 0.67  counts: {supported: 2, refuted: 1, uncertain: 0}  escalated: True
+final_verdict: supported  final_confidence: 0.62  final_confidence_basis: adjudicator
+agreement: 0.67  counts: {supported: 2, refuted: 1, uncertain: 0}  escalated: true
+has_majority: true  majority_verdict: supported
 panel: model-a supported · model-b supported · model-c refuted
-dissent: model-c refuted
+dissent: model-c refuted   dissent_from_final: model-c refuted
 ledger: 4 calls, cost_usd_est: 0.000208, cost_is_estimated: True
+ledger.per_model[*].routed_model_source: request   (mock echoes the requested id)
 ```
 
 Nexus requested but not configured → exit 2, no traceback, e.g.
@@ -398,11 +441,14 @@ submission notes — do not fake a split.
 
 | Field | Source | Status |
 |-------|--------|--------|
+| **180-character project description** | §1 one-liner (measured: 211 chars — **trim before pasting**, see §1) | trim to ≤180 |
 | Title / one-liner | §1 | paste-ready |
 | Problem + how it works | §2–§3 | paste-ready |
 | Prior-work + AI-assistance disclosure | §4 | `[CONFIRM]` brackets, then paste |
 | Public repo URL | `[CONFIRM PUBLIC URL]` | must resolve to this repo |
 | Demo video (≤2 min, §5 Variant B) | `[UPLOAD NEXUS CUT]` | mock cut = rehearsal only |
-| Nexus usage proof (private) | `[REDACTED DASHBOARD SCREENSHOT]` | models + build-window usage visible; key/billing redacted; ledger frame must match. **Pass claimed by owner 16 Dec — proof still requires parent §4 smoke + §8 screenshot; mock cut is not proof** |
+| Nexus usage proof (private) | `[REDACTED DASHBOARD SCREENSHOTS ×2]` | the published guide asks **each builder** to upload **two** redacted screenshots from their own account: **Analytics → Usage, then Savings**. Key/billing/email redacted; ledger frame must match. **Pass claimed by owner 16 Dec — proof still requires parent §4 smoke + §8 screenshots; mock cut is not proof** |
+| Human speaker + no AI voice | video (§5) | rules: the demo video must include a human speaker; AI-generated voiceovers make the entry **ineligible** |
+| Deadline | — | **21 Dec 11:59 WIB** (earlier published time; README "Deadline conflict") |
 | Coding-agent / Nexus model disclosure | `[STATE ACTUAL STACK]` | one consistent Nexus story |
 | Limitations | §6 | paste-ready |

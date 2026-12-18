@@ -333,6 +333,16 @@ def test_runbook_present_and_gated():
     for stale in ("Decision: `[PENDING — do not claim until filled]`",
                   "**No claim, card, or key exists** yet"):
         assert stale not in doc, stale
+    # Audit fix (17 Dec): the verdict card shows the mean of the majority-side
+    # panel confidences on non-escalated runs, so the submission copy must not
+    # claim confidence is "never averaged across models".
+    fields = open(os.path.join(ROOT, "docs", "HACKERSQUAD-FIELDS.md"), encoding="utf-8").read()
+    pack = open(os.path.join(ROOT, "docs", "SUBMISSION-PACK.md"), encoding="utf-8").read()
+    for name, text in (("HACKERSQUAD-FIELDS.md", fields), ("SUBMISSION-PACK.md", pack)):
+        for stale in ("never averaged across models", "never a cross-model average",
+                      "never averaged into a fake accuracy"):
+            assert stale not in text, (name, stale)
+    assert "majority-side panel confidences" in fields and "majority-side panel confidences" in pack
 
 
 if __name__ == "__main__":

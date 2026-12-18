@@ -18,6 +18,24 @@ def test_panel_mock():
     assert r["ledger"]["cost_usd_est"] >= 0
     # dissent = exactly the panel members not matching the majority verdict
     assert all(p["verdict"] != max(r["counts"], key=r["counts"].get) for p in r["dissent"])
+    # Audit fix: on-screen dissent is measured against the VERDICT OF RECORD,
+    # and a 1-1-1 panel has no majority at all (it used to be reported as a
+    # majority/minority split via a dict-order tie-break).
+    probes = [run_panel(c, mode="mock") for c in (
+        "tie probe 4", "tie probe 8", "tie probe 13",
+        "The Eiffel Tower was completed in 1889.",
+        "Nasi goreng berasal dari Indonesia dan bukan adaptasi dari masakan Tionghoa.")]
+    for q in probes:
+        top = max(q["counts"], key=q["counts"].get)
+        assert q["has_majority"] == (list(q["counts"].values()).count(q["counts"][top]) == 1)
+        assert q["majority_verdict"] == (top if q["has_majority"] else None)
+        assert q["dissent_from_final"] == [p for p in q["panel"]
+                                           if p["verdict"] != q["final_verdict"]]
+        assert q["final_confidence_basis"] == ("adjudicator" if q["escalated"]
+                                              else "panel_majority_mean")
+        assert all(p["routed_model_source"] == "request" for p in q["panel"])
+    assert any(not q["has_majority"] and q["dissent_from_final"] != q["dissent"]
+               for q in probes), "1-1-1 overrule path must be exercised"
 
 def test_bad_claim():
     for bad in ("", "x" * 4001):
@@ -113,6 +131,17 @@ def test_parse_hardening():
     assert parse_verdict('{"x":1} {"verdict":"refuted","confidence":0.9,"evidence":"e"}')["verdict"] == "refuted"
     assert parse_verdict([{"type": "text", "text": '{"verdict":"supported","confidence":0.9,"evidence":"e"}'}])["verdict"] == "supported"
     assert parse_verdict('{"verdict":"supported","confidence":0.9,"evidence":123}')["evidence"] == "123"
+    # Audit fix: a JSON object with no usable verdict string is NOT a parsed
+    # verdict. It used to return parse_ok=True + "uncertain", so the UI showed
+    # "3 of 3 parsed" and nexus_smoke exited 0 on a reply carrying no verdict.
+    for bad in ('{"answer":"the claim is false","confidence":0.9}',
+                '{"verdict":"","confidence":0.9}', '{"verdict":null}',
+                '{"verdict":["supported"]}', '{"verdict":7}'):
+        r = parse_verdict(bad)
+        assert r["parse_ok"] is False, bad
+        assert r["verdict"] == "uncertain" and r["confidence"] == 0.0, bad
+        assert "verdict" in r["evidence"], bad
+    assert parse_verdict('{"verdict":"supported"}')["parse_ok"] is True
 
 def test_ledger_invariants_mock():
     for i in range(10):

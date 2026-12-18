@@ -1,7 +1,8 @@
 # Disagreement Engine
 
-**Fireworks Ultra-fast Buildathon — Indie track** (build week 14–20 Dec 2026,
-submit close 21 Dec 14:59 WIB via HackerSquad)
+**Fireworks Ultra-fast Buildathon — Indie track** (build week 14–20 Dec 2026).
+Submit via HackerSquad — **plan for the earlier published deadline, 21 Dec
+11:59 WIB** (see "Deadline conflict" below).
 
 Paste any claim. In Nexus mode, three open-weight models verdict it
 **independently** via Fireworks Nexus. If they split, a deeper reasoning
@@ -14,7 +15,26 @@ the truth-check cost (estimated cents; see the ledger notes below).
 > badged `MOCK` in the UI, `/api/config`, CLI JSON (`"mode": "mock"`), and
 > every verdict. Mock proves the demo shape only; it never claims a live
 > Nexus verdict. Live mode needs the coupon-gated Nexus env below
-> (placeholders only in `.env.example`).
+> (placeholders only in `.env.example`). Two things a judge can check
+> directly: in mock the ledger's `routed_model` **echoes the requested id**
+> (`routed_model_source: "request"` — nothing is routed, and the UI footer
+> says so), and a model reply with no usable `verdict` field is counted
+> **unparsed**, never as a parsed "uncertain" vote.
+
+## Deadline conflict — submit on the earlier one (verified 17 Dec 2026)
+
+The organizer's pages disagree by three hours, so the repo plans to the
+earlier time:
+
+| Source | Deadline (UTC) | WIB |
+|--------|----------------|-----|
+| [what-to-submit](https://ultra-fast-buildathon.fireworks.ai/what-to-submit) | 2026-12-21 **04:59 UTC** (Sun 20 Dec 8:59 PM PST) | **21 Dec 11:59 WIB** |
+| [official rules §5](https://ultra-fast-buildathon.fireworks.ai/rules) + kickoff slides | 2026-12-21 **07:59 UTC** (Sun 20 Dec 11:59 PM PST) | 21 Dec 14:59 WIB |
+
+**Working deadline: 21 Dec 11:59 WIB.** Earlier repo docs that say "14:59 WIB"
+are quoting the rules page; treat 11:59 WIB as the target and re-read both
+pages on 18 Dec when the form opens. (HackerSquad's own form clock wins if it
+differs again — check it at submit time.)
 
 In Nexus mode Nexus is load-bearing, not decorative: multi-model routing +
 disagreement escalation *is* the product. Remove Nexus and there is no
@@ -30,7 +50,18 @@ live panel, no split, no escalation, no ledger.
    panel evidence; its verdict is final, dissent stays visible. A 2+1
    uncertain split keeps the majority verdict with dissent noted, no
    adjudicator call.
-4. **Ledger** — per-model latency, tokens in/out, estimated USD cost, wall time.
+4. **Dissent** — the on-screen dissent list is every panel member **off the
+   verdict of record**, so when the adjudicator overrules the panel majority
+   the overruled majority is what gets marked `dissenting`. A 1-1-1 panel is
+   reported as *no majority*, never as a majority/minority split.
+5. **Ledger** — per-model latency, tokens in/out, estimated USD cost, wall
+   time, plus `routed_model` and whether the API actually reported it
+   (`routed_model_source`: `api_response` | `request` (mock) | `not_returned`).
+6. **Confidence** — per model and as a panel range. The verdict card's
+   headline number is the adjudicator's own confidence when escalation
+   fired; otherwise it is the **mean of the majority-side panel
+   confidences**, and the card labels which of the two it is
+   (`final_confidence_basis`). It is never presented as accuracy.
 
 ## Run it
 
@@ -65,7 +96,12 @@ is returned per call. `NEXUS_BASE_URL` is the OpenAI-compatible base
 (without a trailing `/chat/completions`; a pasted full endpoint is also
 accepted and de-duplicated — the code appends `/chat/completions` once).
 Until verified, ledger cost stays an explicit estimate and `routed_model`
-shows `not_returned` when the API omits it.
+shows `not_returned` when the API omits it. Per the published Nexus API docs
+([APIs and SDKs](https://docs.fireworks.ai/nexus/apis-and-sdks)) the
+OpenAI-compatible base is `https://api.fireworks.ai/inference/v1` and the
+response `model` field names the model that served the turn — that field is
+exactly what `routed_model` records. The docs still do **not** confirm that
+this endpoint counts as buildathon Nexus usage, so nothing here claims it.
 
 ## Status / honesty box
 
@@ -77,6 +113,17 @@ shows `not_returned` when the API omits it.
   prep, with the Nexus integration + product built 14–19 Dec.
 - Application submitted 11 Dec, **APPROVED 12 Dec 06:47 WIB** (email verified). The Nexus Pass email **arrived** (owner-confirmed 15 Dec) and the owner **claimed the pass himself on 16 Dec 2026** (card/auto-renew terms accepted by the owner only; no card details are recorded in this repo). The API key reaches the parent only via a secure card — no agent receives or holds a key. Activation steps and judge evidence are in `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Nexus base URL, model ids and pricing stay unverified placeholders until the parent wires the dashboard values and the §4 smoke passes; signup must use demboklowor17@gmail.com. See docs/NEXUS-INTEGRATION.md.
 - **No Nexus key exists in this repo and no live Nexus usage is claimed by agents** — mock mode remains the flawless, honestly labeled default until the parent wires the key and the smoke passes.
+- **This repository has no branch protection, no CI and no releases.** Its
+  `main` branch is a moving target: as of 17 Dec 2026 it is behind the open
+  PR #8 / #9 / #10 / #11 branches, and judges who clone the default branch
+  get an older doc set (e.g. the stale "6 rehearsal tests" / "35 offline
+  tests" counts that PR #8 fixes). Anyone submitting should either merge the
+  stack first or submit the exact commit SHA and say so, so the judged tree
+  is reproducible.
+- The submission requires **two redacted Nexus screenshots per builder**
+  (Analytics → Usage, then Savings) plus a human speaker and a 180-character
+  description; neither is produced by this repo. See
+  `docs/SUBMISSION-PACK.md` §9 and `docs/HACKERSQUAD-FIELDS.md`.
 - Costs in the ledger are **estimates** until Nexus pricing is wired from
   the dashboard; the UI says so.
 - AI assistance disclosed per rules (built with an AI coding assistant).
@@ -100,3 +147,18 @@ prepared 12–13 Dec 2026, before build week. The public repository was created
 in build week (14 Dec 2026); Nexus wiring, rehearsal-claim measurement, demo,
 and submission hardening happen in build week. Mock mode is deterministic and
 labeled as mock wherever it appears; no real model verdict is claimed from it.
+
+## Repository hygiene
+
+- **No license file.** The repo is public with no `LICENSE`, so judges have no
+  explicit permission to reuse it (the buildathon rules ask for code you have
+  permission to share). Add one before submitting if you intend the code to be
+  reusable.
+- **No CI.** There is no `.github/workflows/`, so the "42 tests, 5 files"
+  claim in the docs is reproducible only by running the five commands in
+  `docs/SUBMISSION-PACK.md` §7.1 — which is exactly what a judge will do.
+- **Personal data in the docs.** `docs/NEXUS-INTEGRATION.md` and the Status
+  box above name the registration email and the GitHub sign-in account. The
+  buildathon rules ask that personal information stay out of public links, so
+  consider redacting them to `[registered email]` / `[GitHub account]` before
+  the final submission commit (the history will still contain them).

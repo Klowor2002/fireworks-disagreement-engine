@@ -98,6 +98,7 @@ textarea:focus{border-color:rgba(255,106,0,.55);box-shadow:0 0 0 3px rgba(255,10
 .verdict-block{text-align:left;min-width:210px}
 .verdict-word{font-size:40px;font-weight:750;letter-spacing:-.03em;line-height:1;text-transform:capitalize}
 .conf-row{display:flex;align-items:center;gap:10px;margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.conf-note{font-family:var(--mono);font-size:10.5px;color:var(--faint);margin-top:7px;max-width:210px}
 .meter{flex:1;height:5px;border-radius:99px;background:#262a34;overflow:hidden;min-width:110px}
 .meter i{display:block;height:100%;border-radius:99px;transition:width .7s cubic-bezier(.2,.8,.2,1)}
 .dissent{margin-top:14px;font-size:13px;color:var(--muted);border-top:1px dashed var(--line2);padding-top:12px}
@@ -203,7 +204,7 @@ footer .right{margin-left:auto;font-family:var(--mono);font-size:11px}
 <noscript><div class=error style="margin-top:20px">JavaScript is off, so the panel cannot run here. The server defaults to <b>mock mode</b> (offline, deterministic demo verdicts — not live Nexus calls); enable JavaScript or use the CLI (<span style="font-family:var(--mono)">python3 app/cli.py "a claim"</span>).</div></noscript>
 
 <footer>
- <span id=honesty>Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates.</span>
+ <span id=honesty>Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates. The ledger's Routed column is the model id the API reported; in mock it echoes the requested id (nothing is routed).</span>
  <span class=right>built for the Fireworks Ultra-fast Buildathon</span>
 </footer>
 </div>
@@ -249,8 +250,8 @@ async function loadConfig(){
   $('mode-badge').classList.toggle('live',live);
   $('mode').textContent=live?'NEXUS · LIVE':c.mode==='nexus'?'NEXUS NOT CONFIGURED':c.mode==='mock'?'MOCK · OFFLINE DEMO':'CONFIG ERROR';
   if(problems.length)$('honesty').textContent='Configuration problem ('+c.mode+'): '+problems.join('; ')+'. See .env.example.';
-  else if(live)$('honesty').textContent='Live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates until Nexus pricing is wired.';
-  else $('honesty').textContent='Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates.';
+  else if(live)$('honesty').textContent="Live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates until Nexus pricing is wired. The ledger's Routed column is the model id the API reported.";
+  else $('honesty').textContent="Mock mode: deterministic offline verdicts for demo shape — set ENGINE_MODE=nexus for live Nexus calls. Evidence is model-provided, not retrieved; costs are estimates. The ledger's Routed column echoes the requested model in mock — nothing is routed.";
   if(!lastResult)emptyState(c.panel_models||['model-a','model-b','model-c']);
  }catch(e){$('mode').textContent='MODE UNKNOWN';$('honesty').textContent='Mode unknown (config fetch failed). Treat any verdict shown before this loads as unlabelled and re-check; the server defaults to mock mode.';if(!lastResult)out.innerHTML=`<div class=error><b>Mode unknown — configuration could not be loaded.</b> The panel's mode (mock vs live Nexus) is unverified, so no verdict from this page can be trusted yet. Reload the page; if this persists, the server is not answering /api/config.</div>`;}}
 function panelCard(p,i,dissentSet){
@@ -281,10 +282,17 @@ async function run(){
    body:JSON.stringify({claim})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
   lastResult=d;$('export').disabled=false;
-  const dissent=d.dissent&&d.dissent.length
-   ?`<div class=dissent><b>Panel minority preserved:</b> ${d.dissent.map(p=>esc(p.model)+' said '+esc(p.verdict)).join('; ')} — kept on the record, not averaged away.</div>`
-   :`<div class=dissent>No dissent — the panel spoke with one voice.</div>`;
-  const dissentSet=new Set((d.dissent||[]).map(p=>p.model+'|'+p.verdict));
+  const legacy=d.dissent_from_final===undefined;   // server predates the audit fix
+  const fromFinal=legacy?(d.dissent||[]):(d.dissent_from_final||[]);
+  const names=fromFinal.map(p=>esc(p.model)+' said '+esc(p.verdict)).join('; ');
+  const dissent=!fromFinal.length
+   ?`<div class=dissent>No dissent — the panel spoke with one voice.</div>`
+   :legacy||d.has_majority===false
+   ?`<div class=dissent><b>No panel majority (1-1-1 tie)</b> — the adjudicator's call is the verdict of record; the panel verdicts it overrules stay on the record: ${names}.</div>`
+   :legacy||d.majority_verdict===d.final_verdict
+   ?`<div class=dissent><b>Panel minority preserved:</b> ${names} — kept on the record, not averaged away.</div>`
+   :`<div class=dissent><b>Verdict of record overrules the panel majority:</b> ${names} — kept on the record, not averaged away.</div>`;
+  const dissentSet=new Set(fromFinal.map(p=>p.model+'|'+p.verdict));
   const modeBanner=d.mode==='mock'
    ?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>MOCK verdict:</b> deterministic offline demo — not a live Nexus model call. Costs are estimates.</div>`
    :d.mode==='nexus'?`<div class=dissent style="border-top:0;margin:0;width:100%"><b>NEXUS verdict:</b> live call — evidence is model-provided, not retrieved.</div>`:'';
@@ -293,13 +301,14 @@ async function run(){
    <section class=final>
     ${modeBanner}
     <div class=claim><q>${esc(d.claim)}</q>
-     <p class=meta>Agreement <b>${pct(d.agreement)}</b> · ${esc(d.parsed||'')} ·
+     <p class=meta>${d.has_majority===false?'no panel majority (1-1-1)':'Agreement <b>'+pct(d.agreement)+'</b>'} · ${esc(d.parsed||'')} ·
       confidence range <b>${pct(d.confidence_range[0])}–${pct(d.confidence_range[1])}</b> ·
       ${d.escalated?'escalated to adjudicator':'no escalation needed'}</p>${dissent}</div>
     <div class=verdict-block>
      <div class="verdict-word ${esc(d.final_verdict)}">${esc(d.final_verdict)}</div>
      <div class=conf-row><div class=meter><i class="bg-${esc(d.final_verdict)}" style="width:${pct(d.final_confidence)}"></i></div>
-      <span>${pct(d.final_confidence)}</span></div></div>
+      <span>${pct(d.final_confidence)}</span></div>
+     <div class=conf-note>${d.final_confidence_basis==='adjudicator'?'adjudicator confidence':d.final_confidence_basis==='panel_majority_mean'?'mean of the majority-side panel confidences':''}</div></div>
    </section>
    <p class=section-label>The panel · independent verdicts</p>
    <div class=grid>${d.panel.map((p,i)=>panelCard(p,i,dissentSet)).join('')}</div>
@@ -316,7 +325,9 @@ async function run(){
     <tr class=total><td>Total · wall ${d.ledger.total_latency_ms} ms</td><td></td><td></td><td></td><td></td>
       <td>${money(d.ledger.cost_usd_est)}</td></tr></table></div></section>`;
   out.scrollIntoView({behavior:'smooth',block:'start'});
- }catch(e){lastResult=null;$('export').disabled=true;out.innerHTML=`<div class=error>Panel could not convene: ${esc(e.message)}. Check the server is running, then try again.</div>`;}
+ }catch(e){lastResult=null;$('export').disabled=true;
+  const msg=String(e.message||'').replace(/\\.+$/,'');
+  out.innerHTML=`<div class=error>Panel could not convene: ${esc(msg)}. Check the server is running, then try again.</div>`;}
  finally{$('go').disabled=false;$('go').firstChild.textContent='Convene the panel ';}
 }
 $('go').onclick=run;

@@ -134,6 +134,10 @@ def run_claims(base_url, timeout):
             "agreement": r.get("agreement"),
             "counts": r.get("counts"),
             "dissent": r.get("dissent") or [],
+            "dissent_from_final": r.get("dissent_from_final") or [],
+            "has_majority": r.get("has_majority"),
+            "majority_verdict": r.get("majority_verdict"),
+            "final_confidence_basis": r.get("final_confidence_basis"),
             "escalated": bool(r.get("escalated")),
             "panel": panel,
             "escalation": escalation,
@@ -149,6 +153,7 @@ def run_claims(base_url, timeout):
             "ledger_rows": [
                 {"model": p.get("model"),
                  "routed_model": p.get("routed_model") or "not_returned",
+                 "routed_model_source": p.get("routed_model_source") or "unknown",
                  "mode": p.get("mode", r.get("mode")),
                  "verdict": p.get("verdict"),
                  "latency_ms": p.get("latency_ms"),
@@ -175,6 +180,9 @@ def format_report(records, config, base_url, started_iso):
         f"- Panel: {', '.join((config or {}).get('panel_models') or [])}"
         f" · escalation: {(config or {}).get('escalation_model', '?')}",
         f"- Server: {base_url} · started (UTC): {started_iso} · claims: {len(CLAIMS)}",
+        "- Dissent column = panel members off the panel majority; members off the "
+        "verdict of record are in `--json` as `dissent_from_final` (`has_majority` "
+        "is false on a 1-1-1 tie, where no majority exists).",
         "",
         "| # | Claim | Verdict | Agreement | Panel S/R/U | Dissent | Escalated |",
         "|---|-------|---------|-----------|-------------|---------|-----------|",
