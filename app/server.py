@@ -259,7 +259,7 @@ function panelCard(p,i,dissentSet){
  return `<article class="card${dissent?' is-dissent':''}">
   <div class=card-top>
    <div class=avatar style="background:${AVA[i%AVA.length]}">${esc(p.model.replace(/^model-/,'').slice(0,2).toUpperCase())}</div>
-   <div><div class=model>${esc(p.model)}</div>
+   <div><div class=model>${esc(p.model)}${p.lens?` <span class=routed>· ${esc(p.lens)} seat</span>`:''}</div>
    ${p.routed_model&&p.routed_model!==p.model?`<div class=routed>routed → ${esc(p.routed_model)}</div>`:''}</div>
    <span class="pill ${esc(p.verdict)}">${esc(p.verdict)}</span></div>
   <div class=conf-row><div class=meter><i class="bg-${esc(p.verdict)}" style="width:${pct(p.confidence)}"></i></div>

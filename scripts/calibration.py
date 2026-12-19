@@ -8,7 +8,7 @@ consensus rates on both sides.
 Classes (panel pattern, mutually exclusive — not ground-truth labels):
   supported   3 supported            (consensus, agreement 1.0, no escalation)
   refuted     3 refuted              (consensus, agreement 1.0, no escalation)
-  split       agreement < 1.0, no supported+refuted conflict (no escalation)
+  split       agreement < 1.0, no supported+refuted conflict (escalation fires: any dissent adjudicates)
   escalated   supported AND refuted both present (escalation fires)
 A 3-uncertain panel classifies as "uncertain" (outside the expected classes).
 
@@ -62,7 +62,7 @@ CALIBRATION_CLAIMS = [
     ("Buenos Aires is the capital of the Czech Republic.", "refuted", "refuted", (0, 3, 0)),
     ("Ankara adalah ibu kota Peru.", "refuted", "refuted", (0, 3, 0)),
     ("Manusia hanya menggunakan sepuluh persen otaknya.", "refuted", "refuted", (0, 3, 0)),
-    # split, no escalation (2+1 with an uncertain dissent)
+    # split (2+1 with an uncertain dissent; escalation fires on any dissent)
     ("Humans have 206 bones in the adult skeleton.", "split", "supported", (2, 0, 1)),
     ("Goldfish have a three-second memory.", "split", "refuted", (0, 2, 1)),
     ("Bali adalah sebuah pulau di Indonesia.", "split", "supported", (2, 0, 1)),
@@ -88,7 +88,7 @@ def classify_counts(counts, escalated):
         return "refuted"
     if u == 3:
         return "uncertain"
-    if escalated:
+    if s > 0 and r > 0:
         return "escalated"
     return "split"
 
@@ -100,7 +100,7 @@ def spec_expected(spec):
         "expected_class": expected_class,
         "expected_final": expected_final,
         "expected_counts": counts,
-        "expected_escalated": counts["supported"] > 0 and counts["refuted"] > 0,
+        "expected_escalated": max(counts.values()) < 3,
         "expected_agreement": round(max(counts.values()) / 3, 2) if counts else 0,
     }
 
@@ -134,7 +134,7 @@ def validate_specs(specs=CALIBRATION_CLAIMS):
 def expected_rates(specs=CALIBRATION_CLAIMS):
     total = len(specs)
     split = sum(1 for s in specs if max(s[3]) < 3)
-    escalated = sum(1 for s in specs if s[3][0] > 0 and s[3][1] > 0)
+    escalated = sum(1 for s in specs if max(s[3]) < 3)
     return {
         "total": total,
         "split": (split, split / total if total else 0),

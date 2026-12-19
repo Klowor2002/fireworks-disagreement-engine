@@ -23,19 +23,18 @@ def test_set_shape_consistency_and_doc_sync():
     assert len(set(claims)) == len(claims)
     for spec in calibration.CALIBRATION_CLAIMS:
         exp = calibration.spec_expected(spec)
-        assert exp["expected_escalated"] == (
-            exp["expected_counts"]["supported"] > 0 and exp["expected_counts"]["refuted"] > 0)
+        assert exp["expected_escalated"] == (max(exp["expected_counts"].values()) < 3)
         assert sum(exp["expected_counts"].values()) == 3
     rates = calibration.expected_rates()
     assert rates["split"] == (8, 0.5)
-    assert rates["escalation"] == (4, 0.25)
+    assert rates["escalation"] == (8, 0.5)
     assert rates["consensus"] == (8, 0.5)
     with open(os.path.join(ROOT, "docs", "CALIBRATION-CLAIMS.md"), encoding="utf-8") as f:
         doc = f.read()
     for claim in claims:
         assert claim in doc, f"calibration claim drifted from docs/CALIBRATION-CLAIMS.md: {claim!r}"
     for needle in ("supported", "refuted", "split", "escalated", "hash-seeded",
-                   "not ground-truth", "0.50", "0.25", "scripts/calibration.py"):
+                   "not ground-truth", "0.50", "scripts/calibration.py"):
         assert needle in doc, needle
 
 
@@ -88,7 +87,7 @@ def test_build_record_and_report_rates():
     assert "MOCK" in out and "hash-seeded" in out and "not ground-truth" in out
     assert "Matches: 1/2" in out
     assert "Split rate (agreement < 1.0) | 2/2 (1.00) | 8/16 (0.50)" in out
-    assert "Escalation rate | 2/2 (1.00) | 4/16 (0.25)" in out
+    assert "Escalation rate | 2/2 (1.00) | 8/16 (0.50)" in out
     assert "escalated 1/1" in out and "split 0/1" in out
 
 
@@ -220,7 +219,7 @@ def test_end_to_end_mock_matches_all_expectations():
     rates = calibration.compute_rates(records)
     assert rates["matches"] == 16 and rates["answered"] == 16
     assert rates["split_observed"] == rates["split_expected"] == (8, 0.5)
-    assert rates["escalation_observed"] == rates["escalation_expected"] == (4, 0.25)
+    assert rates["escalation_observed"] == rates["escalation_expected"] == (8, 0.5)
     assert rates["consensus_observed"] == rates["consensus_expected"] == (8, 0.5)
     assert rates["per_class"] == {c: (4, 4) for c in calibration.CLASSES}
 

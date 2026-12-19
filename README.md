@@ -4,12 +4,14 @@
 Submit via HackerSquad — **plan for the earlier published deadline, 21 Dec
 11:59 WIB** (see "Deadline conflict" below).
 
-Paste any claim. In Nexus mode, three open-weight models verdict it
-**independently** via Fireworks Nexus. If they split, a deeper reasoning
-model adjudicates with all the evidence on the table. The final verdict
-**preserves the dissent** instead of averaging it away — and every call
-lands in an on-screen cost/latency ledger, so you can see exactly what
-the truth-check cost (estimated cents; see the ledger notes below).
+Paste any claim. In Nexus mode, three independent seats verdict it via
+Fireworks Nexus — each seat is a Nexus router id (`auto`, `nexus`,
+`firerouter`) judging through a disclosed lens (literal / skeptic /
+context), and the ledger names the open-weight model Nexus actually
+routed each seat to. If they split, an adjudicator seat decides with all
+the evidence on the table. The final verdict **preserves the dissent**
+instead of averaging it away — and every call lands in an on-screen
+cost/latency ledger with the real per-call cost Nexus returns.
 
 > **Cold-clone default is MOCK mode** — deterministic, offline, $0, and
 > badged `MOCK` in the UI, `/api/config`, CLI JSON (`"mode": "mock"`), and
@@ -42,20 +44,29 @@ live panel, no split, no escalation, no ledger.
 
 ## How it works
 
-1. **Panel** — 3 open-weight models, no shared context, each returns
+1. **Panel** — 3 seats (`auto` / `nexus` / `firerouter` router ids),
+   no shared context, each judging through a disclosed lens
+   (literal / skeptic / context) and returning
    `{verdict: supported|refuted|uncertain, confidence, evidence, source_hint}`.
+   Measured 19 Dec 2026: the same router answering three times converges
+   (16 claims, 0 splits); lens diversity is what makes real disagreement
+   visible (e.g. "A tomato is a vegetable" splits context-supported vs
+   literal/skeptic-uncertain, reproducibly).
 2. **Agreement score** — majority verdict + dissent list.
-3. **Escalation** — only on a real conflict (supported AND refuted both
-   present, including 1-1-1) does a reasoning model adjudicate with the full
-   panel evidence; its verdict is final, dissent stays visible. A 2+1
-   uncertain split keeps the majority verdict with dissent noted, no
-   adjudicator call.
+3. **Escalation** — any dissent (agreement < 1.0) summons the adjudicator
+   seat with the full panel evidence; its verdict is final, dissent stays
+   visible. Unanimous panels spend no adjudicator call. (Supported-vs-
+   uncertain is the common real split on live Nexus; a supported+refuted-
+   only trigger almost never fired in measurement, so it was widened
+   19 Dec 2026.)
 4. **Dissent** — the on-screen dissent list is every panel member **off the
    verdict of record**, so when the adjudicator overrules the panel majority
    the overruled majority is what gets marked `dissenting`. A 1-1-1 panel is
    reported as *no majority*, never as a majority/minority split.
-5. **Ledger** — per-model latency, tokens in/out, estimated USD cost, wall
-   time, plus `routed_model` and whether the API actually reported it
+5. **Ledger** — per-seat latency, tokens in/out, USD cost (the real
+   `usage.cost` Nexus returns per call, `cost_is_estimated: false`; mock
+   and cost-less responses stay labeled estimates), wall time, plus
+   `routed_model` and whether the API actually reported it
    (`routed_model_source`: `api_response` | `request` (mock) | `not_returned`).
 6. **Confidence** — per model and as a panel range. The verdict card's
    headline number is the adjudicator's own confidence when escalation
@@ -79,9 +90,9 @@ Mock mode is deterministic and offline (hash-seeded verdicts) so the demo
 shape works with no key and no spend. Real mode:
 
 ```bash
-ENGINE_MODE=nexus NEXUS_BASE_URL="<nexus-openai-compatible-base>" \
-NEXUS_API_KEY="<key>" NEXUS_MODELS="<m1>,<m2>,<m3>" \
-NEXUS_ESCALATION_MODEL="<reasoning-model>" python3 app/server.py
+ENGINE_MODE=nexus NEXUS_BASE_URL="https://api.fireworks.ai/inference/v1" \
+NEXUS_API_KEY="<key>" NEXUS_MODELS="auto,nexus,firerouter" \
+NEXUS_ESCALATION_MODEL="nexus" python3 app/server.py
 ```
 
 Copy `.env.example` to `.env` (0600, gitignored) as a checklist and source it
@@ -112,7 +123,18 @@ this endpoint counts as buildathon Nexus usage, so nothing here claims it.
   created fresh in build week and this scaffold is disclosed as prior
   prep, with the Nexus integration + product built 14–19 Dec.
 - Application submitted 11 Dec, **APPROVED 12 Dec 06:47 WIB** (email verified). The Nexus Pass email **arrived** (owner-confirmed 15 Dec) and the owner **claimed the pass himself on 16 Dec 2026** (card/auto-renew terms accepted by the owner only; no card details are recorded in this repo). The API key reaches the parent only via a secure card — no agent receives or holds a key. Activation steps and judge evidence are in `docs/NEXUS-ACTIVATION-RUNBOOK.md`. Nexus base URL, model ids and pricing stay unverified placeholders until the parent wires the dashboard values and the §4 smoke passes; signup must use demboklowor17@gmail.com. See docs/NEXUS-INTEGRATION.md.
-- **No Nexus key exists in this repo and no live Nexus usage is claimed by agents** — mock mode remains the flawless, honestly labeled default until the parent wires the key and the smoke passes.
+- **Live Nexus usage proven 19 Dec 2026** (key supplied by the owner via
+  secure card, never in this repo): panel seats `auto`/`nexus`/`firerouter`
+  all return 200 on `https://api.fireworks.ai/inference/v1`; direct
+  open-model ids (e.g. `accounts/fireworks/models/glm-5p3`) are 403 on the
+  Nexus plan ("includes the Nexus router (firerouter, nexus or auto) and
+  Claude, GPT and Gemini models"), so the panel is router seats and the
+  ledger records the routed open-weight model per call (observed:
+  `glm-5p3`, `glm-5p3-flash`, `deepseek-v4p1-flash-1214`,
+  `deepseek-v4p1-flash-1214-ultrafast`). Typical live panel: ~5–8s wall,
+  3 calls, ~$0.001–0.002 real cost from `usage.cost`; a split adds the
+  adjudicator call (~9s, ~$0.0018 observed). Mock remains the honestly
+  labeled cold-clone default.
 - **This repository has no branch protection, no CI and no releases.** Its
   `main` branch is a moving target: as of 17 Dec 2026 it is behind the open
   PR #8 / #9 / #10 / #11 branches, and judges who clone the default branch
@@ -124,8 +146,9 @@ this endpoint counts as buildathon Nexus usage, so nothing here claims it.
   (Analytics → Usage, then Savings) plus a human speaker and a 180-character
   description; neither is produced by this repo. See
   `docs/SUBMISSION-PACK.md` §9 and `docs/HACKERSQUAD-FIELDS.md`.
-- Costs in the ledger are **estimates** until Nexus pricing is wired from
-  the dashboard; the UI says so.
+- Ledger costs are the **real per-call `usage.cost`** in Nexus mode
+  (`cost_is_estimated: false`); only mock / cost-less responses are
+  estimates, and they are labeled as such.
 - AI assistance disclosed per rules (built with an AI coding assistant).
 
 **Judge runbook + submission pack:** `docs/SUBMISSION-PACK.md` (cold-clone

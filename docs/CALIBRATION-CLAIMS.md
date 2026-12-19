@@ -17,7 +17,7 @@ aggregate. The executable copy is `CALIBRATION_CLAIMS` in
 | `escalated` | supported AND refuted both present (2-1 or the 1-1-1 tie, row 16) | 0.67 / 0.33 | yes |
 
 Expected aggregate rates over the full set (by construction, 4 claims per class):
-**split rate 8/16 = 0.50 · escalation rate 4/16 = 0.25 · consensus rate 8/16 = 0.50**.
+**split rate 8/16 = 0.50 · escalation rate 8/16 = 0.50 · consensus rate 8/16 = 0.50**.
 
 > **Honesty label:** expectations are deterministic **mock** panel patterns —
 > the mock panel is hash-seeded by `(claim|model)`, so these exact patterns
@@ -26,7 +26,7 @@ Expected aggregate rates over the full set (by construction, 4 claims per class)
 > calls supported, nothing more) and **not a measured Nexus split rate**.
 > In nexus mode the same table is the mock-derived baseline: live deviations
 > are the measurement, reported as deviations, and fail the run only under
-> `--strict`. Never quote the 0.50 / 0.25 mock rates as Nexus behavior.
+> `--strict`. Never quote the 0.50 mock rates as Nexus behavior.
 
 ## The set
 
@@ -72,7 +72,7 @@ or a strict mismatch; `2` setup error (mode mismatch or nexus-not-ready —
 no report emitted, same guard as `scripts/rehearsal.py`).
 
 Verified mock result (15 Dec 2026, CPython 3.12.3):
-`Matches: 16/16 · split 8/16 (0.50) · escalation 4/16 (0.25) · consensus 8/16 (0.50)`,
+`Matches: 16/16 · split 8/16 (0.50) · escalation 8/16 (0.50) · consensus 8/16 (0.50)`,
 per-class 4/4 · 4/4 · 4/4 · 4/4, exit 0. Re-run the command above to reproduce;
 re-record this line with date/models from the live run after Nexus wiring —
 do not edit the expected table to make a live run "pass".

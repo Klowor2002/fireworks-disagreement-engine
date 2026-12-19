@@ -95,6 +95,17 @@ PROMPT = """Verdict this claim independently. Reply ONLY as JSON:
 "evidence":"one or two sentences, NO urls or citations - do not invent sources","source_hint":"where to verify (name only, no url)"}}
 Claim: {claim}"""
 
+# Seat lenses (disclosed in UI/results): the same router model answering
+# three times converges; independent seats judge through different lenses.
+# Measured 19 Dec 2026 on live Nexus: 16 claims, 0 splits without lenses;
+# with lenses, contested claims split (e.g. IKN capital) and escalation fires.
+LENSES = (
+    ("literal", "You are the LITERAL seat: judge the claim exactly as worded, strict definitions, no charitable reading."),
+    ("skeptic", "You are the SKEPTIC seat: default to doubting; only support if evidence is strong and direct."),
+    ("context", "You are the CONTEXT seat: judge by common usage and real-world context, charitable reading."),
+)
+ADJUDICATOR_LENS = ("adjudicator", "You are the ADJUDICATOR: weigh the panel evidence and decide; preserve the dissent in your reasoning.")
+
 def _as_text(text):
     if isinstance(text, str):
         return text
@@ -198,9 +209,10 @@ def _mock_call(model, claim):
             "parse_ok": True, "evidence": f"[mock] {model} reads the claim as {v}; replace with Nexus output.",
             "source_hint": "mock", "latency_ms": int((time.time() - t0) * 1000),
             "tokens_in": tin, "tokens_out": tout, "attempts": 1,
-            "cost_usd_est": estimate_cost(model, tin, tout), "mode": "mock"}
+            "cost_usd_est": estimate_cost(model, tin, tout),
+            "cost_is_estimated": True, "lens": None, "mode": "mock"}
 
-def _nexus_call(model, claim, extra=""):
+def _nexus_call(model, claim, extra="", lens=None):
     base = os.environ["NEXUS_BASE_URL"].strip().rstrip("/")
     # Accept a dashboard value pasted either as the OpenAI-compatible base
     # (.../v1) or as the full endpoint (.../v1/chat/completions): strip any
@@ -215,8 +227,10 @@ def _nexus_call(model, claim, extra=""):
     attempts_used = 0
     for attempt in range(3):  # 429/503 = shed/rate-limit: backoff, then surface
         attempts_used = attempt + 1
-        body = json.dumps({"model": model, "temperature": 0.2,
-            "messages": [{"role": "user", "content": PROMPT.format(claim=claim) + extra}]}).encode()
+        messages = ([{"role": "system", "content": lens[1]}] if lens else []) + \
+            [{"role": "user", "content": PROMPT.format(claim=claim) + extra}]
+        body = json.dumps({"model": model, "temperature": 0.2, "max_tokens": 2048,
+            "messages": messages}).encode()
         req = urllib.request.Request(base + "/chat/completions", data=body, headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {key}",
             "User-Agent": "Mozilla/5.0 disagreement-engine"})
@@ -251,17 +265,30 @@ def _nexus_call(model, claim, extra=""):
     if content is None:
         raise ValueError("Nexus response missing choices[0].message.content")
     out = parse_verdict(content)
+    # Nexus returns the real per-call cost in usage.cost; prefer it over the
+    # placeholder estimate and say so (cost_is_estimated False).
+    real_cost = usage.get("cost")
+    if isinstance(real_cost, (int, float)) and not isinstance(real_cost, bool) \
+            and math.isfinite(real_cost) and real_cost >= 0:
+        cost, cost_est = round(float(real_cost), 8), False
+    else:
+        cost, cost_est = estimate_cost(model, tin, tout), True
     out.update({"model": model, "routed_model": routed_model,
                 "routed_model_source": routed_model_source, "latency_ms": latency,
                 "tokens_in": tin, "tokens_out": tout, "attempts": attempts_used,
-                "cost_usd_est": estimate_cost(model, tin, tout),
+                "cost_usd_est": cost, "cost_is_estimated": cost_est,
+                "lens": lens[0] if lens else None,
                 "mode": "nexus"})
     return out
 
-def _call(model, claim, mode, extra=""):
+def _call(model, claim, mode, extra="", lens=None):
     t0 = time.time()
     try:
-        return _mock_call(model, claim) if mode == "mock" else _nexus_call(model, claim, extra)
+        if mode == "mock":
+            out = _mock_call(model, claim)
+            out["lens"] = lens[0] if lens else None
+            return out
+        return _nexus_call(model, claim, extra, lens)
     except Exception as e:  # one model dying must not kill the panel
         # No usable usage returned: tokens/cost stay null (shown "-"), never a
         # fabricated 0 that would silently total as free (see ledger contract).
@@ -270,7 +297,9 @@ def _call(model, claim, mode, extra=""):
                 "evidence": f"call failed: {type(e).__name__}", "source_hint": "",
                 "parse_ok": False, "attempts": getattr(e, "_attempts", 1),
                 "latency_ms": int((time.time() - t0) * 1000), "tokens_in": None, "tokens_out": None,
-                "cost_usd_est": None, "mode": mode, "error": str(e)[:200]}
+                "cost_usd_est": None, "cost_is_estimated": True,
+                "lens": lens[0] if lens else None,
+                "mode": mode, "error": str(e)[:200]}
 
 def config_status():
     """Non-secret Nexus wiring status for UI/health. Never returns the key."""
@@ -365,7 +394,8 @@ def ledger_rows(result):
             "tokens_out": p.get("tokens_out"),
             "attempts": p.get("attempts"),
             "cost_usd_est": p.get("cost_usd_est"),
-            "cost_is_estimated": True,
+            "cost_is_estimated": bool(p.get("cost_is_estimated", True)),
+            "lens": p.get("lens"),
         })
     return rows
 
@@ -437,7 +467,8 @@ def run_panel(claim, mode=None):
     models = _models()
     t0 = time.time()
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-        panel = list(ex.map(lambda m: _call(m, claim, mode), models))
+        panel = list(ex.map(lambda i_m: _call(i_m[1], claim, mode, lens=LENSES[i_m[0] % len(LENSES)]),
+                            list(enumerate(models))))
     counts = {v: sum(1 for p in panel if p["verdict"] == v) for v in VERDICTS}
     top = max(counts, key=counts.get)
     # A 1-1-1 panel has no majority: `top` is only a dict-order tie-break, so
@@ -448,13 +479,15 @@ def run_panel(claim, mode=None):
     escalation = None
     final, confidence = top, round(sum(p["confidence"] for p in panel
                                       if p["verdict"] == top) / max(1, counts[top]), 2)
-    # Escalation matrix: adjudicate only on real conflict (supported AND
-    # refuted present, incl. 1-1-1). 2+1-uncertain = majority, dissent noted,
-    # no adjudicator spend. Dissent preserved either way.
-    if counts["supported"] and counts["refuted"]:
+    # Escalation: any dissent (agreement < 1.0) summons the adjudicator.
+    # Measured 19 Dec 2026 on live Nexus: supported-vs-uncertain splits are
+    # the common real split; a supported+refuted-only trigger almost never
+    # fires, so the adjudicator would be dead code in the demo. Unanimous
+    # panels spend no adjudicator call. Dissent preserved either way.
+    if agreement < 1.0:
         extra = "\nPanel so far: " + json.dumps(
             [{k: p[k] for k in ("model", "verdict", "confidence", "evidence")} for p in panel])
-        escalation = _call(_escalation_model(), claim, mode, extra)
+        escalation = _call(_escalation_model(), claim, mode, extra, lens=ADJUDICATOR_LENS)
         if mode == "mock":  # mock adjudicator sides with a unique majority; on a 1-1-1 tie keep its own hash verdict
             escalation["confidence"] = 0.62
             escalation["evidence"] = "[mock] escalation weighs panel evidence; dissent kept below."
@@ -489,7 +522,7 @@ def run_panel(claim, mode=None):
                    "tokens_in": _sum_or_none("tokens_in"),
                    "tokens_out": _sum_or_none("tokens_out"),
                    "cost_usd_est": None if total_cost is None else round(total_cost, 6),
-                   "cost_is_estimated": True,
+                   "cost_is_estimated": any(p.get("cost_is_estimated", True) for p in ledger),
                    "per_model": [dict({k: p[k] for k in
                        ("model", "routed_model", "latency_ms",
                         "tokens_in", "tokens_out", "cost_usd_est", "attempts")},
