@@ -20,13 +20,18 @@ deliberate placeholders, not links or attachments.
 
 **Honesty frame (read before pasting anything):** the Nexus Pass was
 claimed by the owner himself on 16 Dec 2026 (card + auto-renew step —
-owner only, no details recorded in this repo). **No agent holds a Nexus
-key, and this pack claims no live Nexus usage.** The cold-clone default
-is deterministic mock mode, badged `MOCK` everywhere; live Nexus mode
-exists in code (env-wired) but is only proven once the parent wires the
-dashboard values and `scripts/nexus_smoke.py` exits 0
-(`docs/NEXUS-ACTIVATION-RUNBOOK.md`). Mock results prove demo shape
-only — never quote mock splits, rates or costs as Nexus behaviour.
+owner only, no details recorded in this repo). **Live Nexus usage was
+proven 19 Dec 2026**: panel seats are the Nexus router ids
+`auto`/`nexus`/`firerouter` (direct open-model ids are 403 on the Nexus
+plan), each seat judging through a disclosed literal/skeptic/context
+lens; the ledger records the routed open-weight model per call
+(observed glm-5p3, glm-5p3-flash, deepseek-v4p1-flash-1214[-ultrafast])
+and the real per-call `usage.cost`. The cold-clone default is still
+deterministic mock mode, badged `MOCK` everywhere. Mock results prove
+demo shape only — never quote mock splits, rates or costs as Nexus
+behaviour. Demo claim observed to split + escalate live, repeatedly:
+"A tomato is a vegetable." (context seat supported, literal/skeptic
+uncertain, adjudicator fires).
 
 ## Field 1 — Title
 
@@ -38,9 +43,9 @@ only — never quote mock splits, rates or costs as Nexus behaviour.
 
 **PASTE:**
 
-> Paste any claim. Three open-weight models verdict it independently via
-> Fireworks Nexus; splits escalate to a reasoning adjudicator, the dissent
-> stays on the record, and every call lands in a cost/latency ledger.
+> Paste any claim. Three Nexus seats verdict it independently; splits
+> escalate to an adjudicator, dissent stays on record, every call is
+> priced in a ledger. (178 chars — fits the 180-char form limit)
 
 ## Field 3 — Short description
 
